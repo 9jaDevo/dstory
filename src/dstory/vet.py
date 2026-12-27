@@ -2815,7 +2815,7 @@ OFFCHART_AUDIT_JS = r"""
       const b = svg.getBoundingClientRect();
       if (b.width < 40 || b.height < 40) continue;
       const tol = Math.max(6, 0.04 * b.height);
-      let worst = 0, what = '';
+      let worst = 0, what = '', side = '';
       for (const m of svg.querySelectorAll(MARKS)) {
         if (m.closest('.tick, .domain, defs, clipPath, mask, marker, pattern, symbol')) continue;
         if (m.closest('[clip-path]')) continue;
@@ -2824,15 +2824,18 @@ OFFCHART_AUDIT_JS = r"""
         if (m.tagName.toLowerCase() === 'text' && !(m.textContent || '').trim()) continue;
         const r = m.getBoundingClientRect();
         if (r.width === 0 && r.height === 0) continue;
-        const off = Math.max(b.top - r.top, r.bottom - b.bottom, b.left - r.left, r.right - b.right);
+        const sides = [['above', b.top - r.top], ['below', r.bottom - b.bottom],
+                       ['left of', b.left - r.left], ['right of', r.right - b.right]];
+        const [where, off] = sides.reduce((a, c) => c[1] > a[1] ? c : a);
         if (off > tol && off > worst) {
           worst = off;
+          side = where;
           const tag = m.tagName.toLowerCase();
           what = tag === 'text' ? `the label "${(m.textContent || '').trim().slice(0, 24)}"`
                : tag === 'path' ? 'a line or area' : `a ${tag}`;
         }
       }
-      if (worst && !seen.has(sid)) { seen.add(sid); out.push([sid, what, Math.round(worst)]); }
+      if (worst && !seen.has(sid)) { seen.add(sid); out.push([sid, what, Math.round(worst), side]); }
     }
   }
   return out;
@@ -3939,10 +3942,30 @@ def run_browser_checks(html_abs: Path, out_dir: Path) -> tuple[Dimension, Dimens
                 offchart = page.evaluate(OFFCHART_AUDIT_JS)
             except Exception:
                 offchart = []
-            for sid, what, px in offchart:
+            for sid, what, px, *where in offchart:
+                where = where[0] if where else ""
                 msg = (f"viewport {w}x{h}: in scene {sid!r}, {what} runs {px} px outside its "
                        "chart and is cut off")
-                if what.startswith("the label") and sid in recipe_scenes:
+                if what.startswith("the label") and where in ("above", "below"):
+                    # Too low or too high, not too long: a shorter name would
+                    # not help (#125).
+                    msg = (f"viewport {w}x{h}: in scene {sid!r}, {what} sits {px} px {where} "
+                           "its chart and is cut off — labels crowded near the "
+                           f"{'bottom' if where == 'below' else 'top'} edge were pushed past "
+                           "it, so a shorter name would not help")
+                    if sid in current_recipes:
+                        renders.fail(msg + f". The scene holds the current "
+                                     f"{scene_recipes.get(sid)} recipe, so this is a fault in "
+                                     "dstory: please report it at "
+                                     "https://github.com/dkedar7/dstory/issues.")
+                    elif sid in recipe_scenes:
+                        renders.fail(msg + ". Copy the recipe again with " + recopy(sid)
+                                     + " (fixed in 0.18.0): recipes now keep their labels "
+                                       "inside the chart.")
+                    else:
+                        renders.fail(msg + ". After moving labels apart, keep them within "
+                                     "the plot: pull the last one back and move the others up.")
+                elif what.startswith("the label") and sid in recipe_scenes:
                     renders.fail(msg + " — the label is too long for the space the chart "
                                  "leaves it. Shorten the name in the dataset, or, if this scene "
                                  "was copied before 0.15.10 (dot-timeline: 0.15.13), copy the "

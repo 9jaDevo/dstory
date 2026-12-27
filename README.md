@@ -207,6 +207,15 @@ The prose follows newsroom conventions so a reader can't be misled:
   for yourself. The ranking scene follows the same rule: "Spain's unemployment
   rate is 8 points higher than Germany's".
 - Big multiples read as "rose 12-fold", not "rose 1100%".
+- Rows that share a category or period are added up when the measure is an
+  amount (sales, orders) and averaged when it is a level each row has (a
+  salary, a height, a price, a rate), and the story names which: "Legal leads
+  on average salary", "North leads on total sales". A ranking of totals also
+  says how many rows each adds up. Pass `--agg sum` or `--agg mean` (`agg=` in
+  Python) to choose for yourself.
+- A category with no figure at one end of the range (a region opened later)
+  is named, not silently left out: "the biggest percentage change of any
+  region with a 2020 figure. East has no 2020 figure, so it is not compared."
 - A count's biggest change is ranked in percent, and says so ("the biggest
   percentage change of any industry"); the dot chart beside it is sorted the
   same way.
@@ -896,14 +905,14 @@ is `docs/compare/index.html`.
 | | Closeread 1.0.1 on Quarto 1.11.9 | dstory |
 |---|---|---|
 | The author writes | 63 lines in a `.qmd` (30 of Python) | 1 command |
-| Build time, median of 3 | 19 s | 18 s, browser checks included |
-| As one file | 1,490 KB (`embed-resources: true`) | 488 KB (`--vendor`) |
+| Build time, median of 3 | 19 s | 17 s, browser checks included |
+| As one file | 1,490 KB (`embed-resources: true`) | 489 KB (`--vendor`) |
 | That file with no network | 3 of 3 charts; asks for nothing | 3 of 3 charts; asks for its web fonts |
 | Smallest chart label on a 390 px phone | about 6.4 px (the figures are pictures) | about 11 px |
 | axe-core failures, desktop and phone | 0 and 1 | 0 and 0 |
 | Three errors typed into the prose | 3 published | 2 stopped, 1 built with a note |
 
-Measured on 2026-12-26 by `scripts/build_compare.py`. The Closeread document
+Measured on 2026-12-27 by `scripts/build_compare.py`. The Closeread document
 was written for the comparison and is in the repository
 (`docs/compare/closeread/britain-quit-coal.qmd`), so anyone can check that it
 is a fair one. The page also lists what Closeread does that dstory does not:

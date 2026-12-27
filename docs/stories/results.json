@@ -28,9 +28,9 @@
         "Share by source from 2000 to 2024, one panel each",
         "Coal share fell 31 points between 2000 and 2024, the biggest shift of any source"
       ],
-      "size_kb": 179.9,
-      "draft_seconds": 0.5,
-      "vet_seconds": 13.7,
+      "size_kb": 180.8,
+      "draft_seconds": 0.4,
+      "vet_seconds": 11.9,
       "vet": [
         {
           "name": "Renders correctly",
@@ -150,9 +150,9 @@
         "Japan inflation rose 2.2 points between 2019 and 2024, the biggest shift of any country",
         "United Kingdom overtook Canada to rank first by 2024"
       ],
-      "size_kb": 163.3,
-      "draft_seconds": 2.0,
-      "vet_seconds": 20.1,
+      "size_kb": 164.1,
+      "draft_seconds": 0.6,
+      "vet_seconds": 17.2,
       "vet": [
         {
           "name": "Renders correctly",
@@ -212,9 +212,9 @@
         "Every country fell between 1960 and 2023",
         "South Korea fell 88% between 1960 and 2023, the biggest percentage change of any country"
       ],
-      "size_kb": 178.8,
-      "draft_seconds": 0.6,
-      "vet_seconds": 12.6,
+      "size_kb": 179.6,
+      "draft_seconds": 0.7,
+      "vet_seconds": 12.5,
       "vet": [
         {
           "name": "Renders correctly",
@@ -444,9 +444,9 @@
       "headlines": [
         "Japan rose 25% between 1960 and 2023, the biggest percentage change of any country"
       ],
-      "size_kb": 150.3,
-      "draft_seconds": 0.3,
-      "vet_seconds": 10.0,
+      "size_kb": 151.1,
+      "draft_seconds": 0.4,
+      "vet_seconds": 10.5,
       "vet": [
         {
           "name": "Renders correctly",
@@ -503,9 +503,9 @@
       "headlines": [
         "Wind rose 95-fold between 2000 and 2025"
       ],
-      "size_kb": 1064.1,
-      "draft_seconds": 1.4,
-      "vet_seconds": 11.2,
+      "size_kb": 1065.0,
+      "draft_seconds": 1.7,
+      "vet_seconds": 14.5,
       "vet": [
         {
           "name": "Renders correctly",

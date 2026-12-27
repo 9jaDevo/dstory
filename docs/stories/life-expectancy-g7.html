@@ -797,7 +797,7 @@ body.story-mode--slides .atmosphere--vignette { opacity: 0.5; }
 }
 
 </style>
-<script>window.__STORY_DATA__ = {"meta": {"title": "Japan went from last to first", "subtitle": "", "deck": "", "author": "", "published": "2026-12-24", "theme": "editorial-noir", "audience": "general-public", "mode": "scroll", "sources": [{"name": "Our World in Data, from the UN and the Human Mortality Database"}], "lang": "en", "dir": "ltr", "description": ""}, "claims": [{"id": "c-shift", "text": "Japan rose 25% between 1960 and 2023, the biggest percentage change of any country", "value": 25.1108, "unit": "pct", "scene": "scene-shift", "from": {"op": "pct", "after": {"sum": "end", "where": {"country": "Japan"}}, "before": {"sum": "start", "where": {"country": "Japan"}}, "rank": {"by": "country", "is": 1}}}, {"id": "c-shift-least", "text": "United States changed least in percentage terms: it rose 14%.", "value": 13.6103, "unit": "pct", "scene": "scene-shift", "from": {"op": "pct", "after": {"sum": "end", "where": {"country": "United States"}}, "before": {"sum": "start", "where": {"country": "United States"}}, "rank": {"by": "country", "is": -1}}}], "scenes": [{"id": "scene-shift", "kind": "simple", "headline": "Japan rose 25% between 1960 and 2023, the biggest percentage change of any country", "commentary": "United States changed least in percentage terms: it rose 14%.", "source_line": "Source: Our World in Data, from the UN and the Human Mortality Database.", "dataset": "shift", "alt": "Slope chart of value by country, 1960 versus 2023: Japan goes from 67.7 to 84.7; United States goes from 69.8 to 79.3.", "width": "default", "chrome": true, "config": {"label": "country", "start": "start", "end": "end", "start_label": "1960", "end_label": "2023", "highlight": ["Japan", "United States"], "format": ",.1f"}}], "datasets": {"shift": [{"country": "Canada", "start": 71, "end": 82.6}, {"country": "France", "start": 70.4, "end": 83.3}, {"country": "Germany", "start": 69.3, "end": 81.4}, {"country": "Italy", "start": 69.2, "end": 83.7}, {"country": "Japan", "start": 67.7, "end": 84.7}, {"country": "United Kingdom", "start": 71, "end": 81.3}, {"country": "United States", "start": 69.8, "end": 79.3}]}};</script>
+<script>window.__STORY_DATA__ = {"meta": {"title": "Japan went from last to first", "subtitle": "", "deck": "", "author": "", "published": "2026-12-27", "theme": "editorial-noir", "audience": "general-public", "mode": "scroll", "sources": [{"name": "Our World in Data, from the UN and the Human Mortality Database"}], "lang": "en", "dir": "ltr", "description": ""}, "claims": [{"id": "c-shift", "text": "Japan rose 25% between 1960 and 2023, the biggest percentage change of any country", "value": 25.1108, "unit": "pct", "scene": "scene-shift", "from": {"op": "pct", "after": {"sum": "end", "where": {"country": "Japan"}}, "before": {"sum": "start", "where": {"country": "Japan"}}, "rank": {"by": "country", "is": 1}}}, {"id": "c-shift-least", "text": "United States changed least in percentage terms: it rose 14%.", "value": 13.6103, "unit": "pct", "scene": "scene-shift", "from": {"op": "pct", "after": {"sum": "end", "where": {"country": "United States"}}, "before": {"sum": "start", "where": {"country": "United States"}}, "rank": {"by": "country", "is": -1}}}], "scenes": [{"id": "scene-shift", "kind": "simple", "headline": "Japan rose 25% between 1960 and 2023, the biggest percentage change of any country", "commentary": "United States changed least in percentage terms: it rose 14%.", "source_line": "Source: Our World in Data, from the UN and the Human Mortality Database.", "dataset": "shift", "alt": "Slope chart of value by country, 1960 versus 2023: Japan goes from 67.7 to 84.7; United States goes from 69.8 to 79.3.", "width": "default", "chrome": true, "config": {"label": "country", "start": "start", "end": "end", "start_label": "1960", "end_label": "2023", "highlight": ["Japan", "United States"], "format": ",.1f"}}], "datasets": {"shift": [{"country": "Canada", "start": 71, "end": 82.6}, {"country": "France", "start": 70.4, "end": 83.3}, {"country": "Germany", "start": 69.3, "end": 81.4}, {"country": "Italy", "start": 69.2, "end": 83.7}, {"country": "Japan", "start": 67.7, "end": 84.7}, {"country": "United Kingdom", "start": 71, "end": 81.3}, {"country": "United States", "start": 69.8, "end": 79.3}]}};</script>
 <style data-dstory="data-panel">
 /* dstory data panel (see data-panel.js). Quiet by default, like the source
    line; colours inherit from the scene so contrast follows the theme. */
@@ -2460,18 +2460,35 @@ STORY.register("scene-shift", function draw(mount, data, scene) {
   // series keeps the accent and the heavier weight, so it still stands out.
   const emphasis = d => lit(d) ? 1 : 0.55;
 
-  // Dodge label rows that would overlap (greedy pass, preserves order).
-  function dodge(values, gap) {
+  // Dodge label rows that would overlap, keeping their order and keeping
+  // them inside [top, bottom]. Labels pushed down past the bottom (four
+  // countries that all start near zero) are pulled back up, and the ones
+  // above them move up in turn (#125). The chart is at least 44 px a row
+  // tall, so `gap` always fits; if it ever did not, the rows share the room.
+  function dodge(values, gap, top, bottom) {
     const idx = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
     for (let k = 1; k < idx.length; k++) {
       if (idx[k].v - idx[k - 1].v < gap) idx[k].v = idx[k - 1].v + gap;
+    }
+    const n = idx.length;
+    if (n && idx[n - 1].v > bottom) {
+      idx[n - 1].v = bottom;
+      for (let k = n - 2; k >= 0; k--) {
+        if (idx[k + 1].v - idx[k].v < gap) idx[k].v = idx[k + 1].v - gap;
+      }
+    }
+    if (n > 1 && idx[0].v < top) {
+      const step = (bottom - top) / (n - 1);
+      idx.forEach((d, k) => { d.v = top + k * Math.min(gap, step); });
     }
     const out = new Array(values.length);
     idx.forEach(d => { out[d.i] = d.v; });
     return out;
   }
-  const startLabelY = dodge(rows.map(d => y(d.start)), 16);
-  const endLabelY   = dodge(rows.map(d => y(d.end)), 16);
+  // A label is centred on its y (dy 0.32em): 8 px into the bottom margin is
+  // still on the card, and -4 keeps it clear of the period headers.
+  const startLabelY = dodge(rows.map(d => y(d.start)), 16, -4, h + 8);
+  const endLabelY   = dodge(rows.map(d => y(d.end)), 16, -4, h + 8);
 
   const slope = g.selectAll("g.slope").data(rows).join("g").attr("class", "slope");
   slope.append("line")

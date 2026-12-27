@@ -148,18 +148,35 @@ STORY.register("__SCENE_ID__", function draw(mount, data, scene) {
   // series keeps the accent and the heavier weight, so it still stands out.
   const emphasis = d => lit(d) ? 1 : 0.55;
 
-  // Dodge label rows that would overlap (greedy pass, preserves order).
-  function dodge(values, gap) {
+  // Dodge label rows that would overlap, keeping their order and keeping
+  // them inside [top, bottom]. Labels pushed down past the bottom (four
+  // countries that all start near zero) are pulled back up, and the ones
+  // above them move up in turn (#125). The chart is at least 44 px a row
+  // tall, so `gap` always fits; if it ever did not, the rows share the room.
+  function dodge(values, gap, top, bottom) {
     const idx = values.map((v, i) => ({ v, i })).sort((a, b) => a.v - b.v);
     for (let k = 1; k < idx.length; k++) {
       if (idx[k].v - idx[k - 1].v < gap) idx[k].v = idx[k - 1].v + gap;
+    }
+    const n = idx.length;
+    if (n && idx[n - 1].v > bottom) {
+      idx[n - 1].v = bottom;
+      for (let k = n - 2; k >= 0; k--) {
+        if (idx[k + 1].v - idx[k].v < gap) idx[k].v = idx[k + 1].v - gap;
+      }
+    }
+    if (n > 1 && idx[0].v < top) {
+      const step = (bottom - top) / (n - 1);
+      idx.forEach((d, k) => { d.v = top + k * Math.min(gap, step); });
     }
     const out = new Array(values.length);
     idx.forEach(d => { out[d.i] = d.v; });
     return out;
   }
-  const startLabelY = dodge(rows.map(d => y(d.start)), 16);
-  const endLabelY   = dodge(rows.map(d => y(d.end)), 16);
+  // A label is centred on its y (dy 0.32em): 8 px into the bottom margin is
+  // still on the card, and -4 keeps it clear of the period headers.
+  const startLabelY = dodge(rows.map(d => y(d.start)), 16, -4, h + 8);
+  const endLabelY   = dodge(rows.map(d => y(d.end)), 16, -4, h + 8);
 
   const slope = g.selectAll("g.slope").data(rows).join("g").attr("class", "slope");
   slope.append("line")
