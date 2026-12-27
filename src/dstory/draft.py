@@ -60,7 +60,20 @@ _TIME_TOKENS = {"year", "years", "yr", "fy", "season", "period", "date", "month"
 # categories would be meaningless (an average of rates, a sum of prices...).
 _NON_ADDITIVE_TOKENS = {"rate", "rates", "pct", "percent", "percentage", "share", "avg",
                         "average", "mean", "median", "index", "price", "score", "ratio",
-                        "per", "expectancy", "temperature", "temp", "age", "density", "yield"}
+                        "per", "expectancy", "temperature", "temp", "age", "density", "yield",
+                        # Levels each person or thing has, not amounts that add up:
+                        # with one row per person, a sum ranks the biggest group
+                        # first ("Support leads on salary", #123).
+                        "salary", "salaries", "wage", "wages", "pay", "fare", "rating",
+                        "ratings", "grade", "gpa", "bmi", "height", "weight", "mass",
+                        "length", "width", "depth", "mm", "cm", "kg", "lb", "lbs",
+                        "duration", "speed", "pressure", "humidity", "elevation", "altitude",
+                        "latitude", "longitude", "lat", "lon", "lng"}
+# A measure named like these already says how rows combine: no "total" or
+# "average" is added to its name (#123).
+_SUM_WORDS = {"total", "totals", "sum", "count", "counts", "number", "num", "n"}
+_MEAN_WORDS = {"avg", "average", "mean", "median"}
+_AGG = ("auto", "sum", "mean")
 # Name tokens that mark a measure as a percent-unit rate or share: compared in
 # percentage points, not relative percent (#67). "per" (deaths per 1,000)
 # rules it out.
@@ -211,6 +224,7 @@ def draft(
     opener: bool = True,
     source: Optional[str] = None,
     compare: str = "auto",
+    agg: str = "auto",
 ) -> Draft:
     """Draft a vetted story from a DataFrame, with no configuration.
 
@@ -231,6 +245,10 @@ def draft(
                 "share_pct", values within +/-100) in percentage points and
                 everything else in relative percent; "points" or "percent"
                 forces one.
+        agg: how rows that share a period and category combine. "auto" adds
+                up amounts (sales, orders) and averages levels (a salary, a
+                height, a price, a rate); "sum" or "mean" forces one. Either
+                way, the story names it: "total salary", "average salary".
 
     Returns:
         A Draft with .story (dict), .scenes ({id: js}), .explain(), .to_project().
@@ -260,9 +278,11 @@ def draft(
         raise ValueError("max_scenes must be at least 1.")
     if compare not in _COMPARE:
         raise ValueError(f"compare must be one of {', '.join(_COMPARE)}, got {compare!r}.")
+    if agg not in _AGG:
+        raise ValueError(f"agg must be one of {', '.join(_AGG)}, got {agg!r}.")
     return _Drafter(pd, df, title=title, theme=theme, audience=audience, mode=mode,
                     max_scenes=max_scenes, source=source, opener=opener,
-                    compare=compare).run()
+                    compare=compare, agg=agg).run()
 
 
 def _is_dataframe(obj: Any) -> bool:
@@ -518,9 +538,12 @@ def _drift(v0: float, v1: float) -> str:
 
 class _Drafter:
     def __init__(self, pd, df, *, title, theme, audience, mode, max_scenes, source,
-                 opener=True, compare="auto"):
+                 opener=True, compare="auto", agg="auto"):
         self.opener = opener
         self.compare = compare
+        self.agg_choice = agg
+        self.agg = "sum"              # set by _plan: how repeated rows combine
+        self.combined = False         # set by _plan: some rows were combined
         self.pd = pd
         self.raw = df
         self.title = title
@@ -1010,7 +1033,42 @@ class _Drafter:
         "Average daily orders" when each period is its average per day."""
         if self.per_day:
             return f"Average daily {_humanize(M)}"
-        return f"Total {_humanize(M)}" if total else _sentence_case(_humanize(M))
+        return f"Total {_humanize(M)}" if total else _sentence_case(self._mname(M))
+
+    def _mname(self, M: str) -> str:
+        """The measure as the story names it. When rows were combined, the
+        name says how: "total salary" or "average salary", so a sum is never
+        worded as each group's own value (#123)."""
+        name = _humanize(M)
+        if self.per_day:
+            return f"average daily {name}"
+        if not self.combined:
+            return name
+        tokens = set(re.split(r"[^a-z0-9]+", M.lower()))
+        if self.agg == "sum":
+            return name if tokens & _SUM_WORDS else f"total {name}"
+        return name if tokens & _MEAN_WORDS else f"average {name}"
+
+    def _named(self, label: str, M: str) -> str:
+        """'North sales', or "North's total sales" once the name says how
+        rows were combined."""
+        m = self._mname(M)
+        return f"{label} {m}" if m == _humanize(M) else f"{_poss(label)} {m}"
+
+    def _note_combined(self, work, keys: list[str], M: str, by: str) -> None:
+        """Record whether rows share a key, and say how they were combined."""
+        self.combined = bool(len(work)) and bool(work.duplicated(subset=keys).any())
+        self.reasons = [r for r in self.reasons if not r.startswith("(note) rows that share a ")]
+        if not self.combined or self.per_day:
+            return
+        how = ("added up" if self.agg == "sum" else "averaged")
+        other = "mean" if self.agg == "sum" else "sum"
+        why = ("" if self.agg_choice != "auto" else
+               f": {M} is an amount that adds up" if self.agg == "sum" else
+               f": {M} is a level each row has, which adds up to nothing")
+        self.reasons.append(
+            f"(note) rows that share a {by} are {how}{why}, and the story says "
+            f"\"{self._mname(M)}\" (pass agg=\"{other}\" / --agg {other} to change)")
 
     def _at(self, label: str) -> str:
         """'in 2024', 'in Mar 2024', 'on Mar 2, 2024'."""
@@ -1130,7 +1188,7 @@ class _Drafter:
             f"trend follows the largest {C} ({leader}) instead.")
         return self._line_scene(
             T, M, list(wide[last_vals.idxmax()].items()), iso, label,
-            f"{leader} {'average daily ' if self.per_day else ''}{_humanize(M)}",
+            self._named(leader, M),
             f"time series detected; {M} has gaps across {C}, so it follows the largest {C} "
             f"in {label(periods[-1])} ({leader})", proper=True)
 
@@ -1305,6 +1363,22 @@ class _Drafter:
         recipe = "slope-chart" if len(both) <= MAX_SLOPE_CATEGORIES else "range-dots"
         # Every fact (biggest, least, crossers) is computed over ALL categories
         # present in both periods; only the chart is trimmed afterwards (#20).
+        # A category with no figure at one end (a region opened later) cannot
+        # be compared: the superlatives say whom they cover, and the
+        # commentary names who is left out (#124).
+        cname = _humanize(C)
+        out_start = [str(lab) for lab in wide.index if lab not in both.index
+                     and wide.at[lab, p0] != wide.at[lab, p0] and wide.at[lab, p1] == wide.at[lab, p1]]
+        out_end = [str(lab) for lab in wide.index if lab not in both.index
+                   and wide.at[lab, p0] == wide.at[lab, p0] and wide.at[lab, p1] != wide.at[lab, p1]]
+        left_out = [str(lab) for lab in wide.index if lab not in both.index]
+        no_fig = (f"no {t0} figure" if left_out == out_start else
+                  f"no {t1} figure" if left_out == out_end else
+                  f"no figure for {t0} or {t1}")
+        qual = ("" if not left_out else
+                f" with a {t0} figure" if left_out == out_start else
+                f" with a {t1} figure" if left_out == out_end else
+                f" with figures for both {t0} and {t1}")
         rows = [(str(lab), float(r[p0]), float(r[p1])) for lab, r in both.iterrows()]
         # A category that crossed zero between the two periods has no honest
         # endpoint percent (#59): it is described, never ranked.
@@ -1321,7 +1395,6 @@ class _Drafter:
         # A start at exactly zero is a beginning, not a change of sign: "Solar
         # started from zero in 2000", not "Solar turned positive" (#86).
         from_zero = {lab for lab, s, e in rows if s == 0 < e}
-        cname = _humanize(C)
 
         def subj(lab: str) -> str:
             if not share_scale:
@@ -1331,7 +1404,8 @@ class _Drafter:
             # A rate, compared in points: name it ("Japan inflation rose 2.2
             # points"), as the trend scene does. It is not a share of anything.
             name = _humanize(M)
-            return lab if self.series_melt or name.lower() in ("value", "values") else f"{lab} {name}"
+            return (lab if self.series_melt or name.lower() in ("value", "values")
+                    else self._named(lab, M))
 
         def src(lab: str, rank: Optional[int] = None) -> dict[str, Any]:
             spec: dict[str, Any] = {"op": "pp" if share_scale else "pct",
@@ -1358,13 +1432,13 @@ class _Drafter:
             if top in self.featured and complete and alone:
                 # The trend scene already stated this change; add the comparison only.
                 headline = _sentence_case(
-                    f"No {cname} moved more than {top} between {t0} and {t1}" if share_scale
-                    else f"No {cname} changed more than {top} in percentage terms between "
+                    f"No {cname}{qual} moved more than {top} between {t0} and {t1}" if share_scale
+                    else f"No {cname}{qual} changed more than {top} in percentage terms between "
                          f"{t0} and {t1}")
             else:
                 biggest = ("" if not (complete and alone) else
-                           f", the biggest shift of any {cname}" if share_scale else
-                           f", the biggest percentage change of any {cname}")
+                           f", the biggest shift of any {cname}{qual}" if share_scale else
+                           f", the biggest percentage change of any {cname}{qual}")
                 headline = self._claim(
                     "c-shift", f"{subj(top)} {_move(tp)} between {t0} and {t1}{biggest}", tp, sid,
                     src=src(top, 1 if complete and alone else None))
@@ -1418,6 +1492,16 @@ class _Drafter:
         focus = highlight or [rows[0][0]]
         trimmed, shown_note = "", ""
         plain: list[str] = []
+        if left_out:
+            one = len(left_out) == 1
+            if len(left_out) <= 3:
+                gone = (f"{_and(left_out)} {'has' if one else 'have'} {no_fig}, so "
+                        f"{'it is' if one else 'they are'} not compared.")
+            else:
+                gone = (f"{len(left_out)} other {cname} values have {no_fig} and are not "
+                        "compared.")
+                plain.append(f"{len(left_out)} other {cname} values")
+            commentary = (commentary + " " if commentary else "") + _sentence_case(gone)
         if len(rows) > MAX_RANGE_CATEGORIES:
             # Show the largest in the last period, but never drop a category
             # the text names; tell the reader the chart is a subset.
@@ -1430,13 +1514,13 @@ class _Drafter:
             rows = [r for r in rows if r[0] in keep]
             plus = f", plus {_and(extra)}" if extra else ""
             commentary = (commentary + " " if commentary else "") + _sentence_case(
-                f"The chart is limited to the largest by {_humanize(M)} in {t1}{plus}; the "
-                f"text compares every {cname}.")
+                f"The chart is limited to the largest by {self._mname(M)} in {t1}{plus}; the "
+                f"text compares every {cname}{qual}.")
             shown_note = (f" It shows {len(rows)} of {n_all} {cname} values: the largest in "
                           f"{t1}{plus}.")
             # How many values the full data has is not in the trimmed dataset,
             # so the number check (#75) could not account for it: say it is ours.
-            plain = [f"{len(rows)} of {n_all} {cname} values"]
+            plain.append(f"{len(rows)} of {n_all} {cname} values")
             trimmed = (f"; the chart keeps {len(rows)}: the largest in {t1}{plus}, while the "
                        f"text compares all {n_all}")
             rows_present = n_all
@@ -1445,7 +1529,7 @@ class _Drafter:
         chart = ("Slope chart" if recipe == "slope-chart" else
                  "Dot chart, sorted by change," if share_scale else
                  "Dot chart, sorted by percent change,")
-        alt = (f"{chart} of {_humanize(M)} by {cname}, {t0} versus {t1}: " + "; ".join(
+        alt = (f"{chart} of {self._mname(M)} by {cname}, {t0} versus {t1}: " + "; ".join(
             f"{lab} goes from {_fmt_value(by_label[lab][0])} to {_fmt_value(by_label[lab][1])}"
             + (f", {'below' if dips[lab][2] == 'negative' else 'above'} zero in between"
                if lab in dips else "")
@@ -1462,6 +1546,9 @@ class _Drafter:
         self.reasons.append(
             f"scene-shift: {recipe} of {C}, {t0} vs {t1} -- category x first/last period "
             f"({rows_present} {C} values present in both{trimmed}"
+            + (f"; left out, with {no_fig}: {_and(left_out[:4])}"
+               + (f" and {len(left_out) - 4} more" if len(left_out) > 4 else "")
+               if left_out else "")
             + (f"; range-dots past {MAX_SLOPE_CATEGORIES}, where slope labels collide"
                if recipe == "range-dots" else "") + ")")
         return True
@@ -1486,9 +1573,18 @@ class _Drafter:
         independent = bool(self.series_melt) or small == 0 or (
             big / small >= INDEPENDENT_SCALE_RATIO)
 
-        # The direction of each panel, first to last period. It is numberless,
-        # so it needs no claim. A move under 0.5% of the panel's size is flat.
-        ends = wide.loc[[p0, p1], cats].T.dropna()
+        # The direction of each panel, from its first value to its last. It is
+        # numberless, so it needs no claim. A move under 0.5% of the panel's
+        # size is flat. A panel that starts late or ends early (a region opened
+        # in 2021) is measured over its own years, and the headline then drops
+        # "between {t0} and {t1}", which it does not cover (#124).
+        own = {}
+        for c in cats:
+            col = wide[c].dropna()
+            own[str(c)] = (col.index[0], col.index[-1], float(col.iloc[0]), float(col.iloc[-1]))
+        partial = [c for c, (k0, k1, _, _) in own.items() if k0 != p0 or k1 != p1]
+        ends = self.pd.DataFrame({c: (v0, v1) for c, (_, _, v0, v1) in own.items()},
+                                 index=[p0, p1]).T
         rose, fell = [], []
         for c, (v0, v1) in ends.iterrows():
             tol = 0.005 * max(abs(v0), abs(v1), 1e-12)
@@ -1497,7 +1593,7 @@ class _Drafter:
             elif v0 - v1 > tol:
                 fell.append(str(c))
         n = len(ends)
-        span = f"between {t0} and {t1}"
+        span = "" if partial else f" between {t0} and {t1}"
         highlight: list[str] = []
         # A shared turning point is the strongest shape story: the same interior
         # peak (or trough) in every panel, or in all but one.
@@ -1515,23 +1611,23 @@ class _Drafter:
             headline = f"Every {cname}{but} {word} {self._at(label(p))}"
             highlight = odd
         elif n >= 2 and len(rose) == n:
-            headline = f"Every {cname} rose {span}"
+            headline = f"Every {cname} rose{span}"
         elif n >= 2 and len(fell) == n:
-            headline = f"Every {cname} fell {span}"
+            headline = f"Every {cname} fell{span}"
         elif n >= 3 and rose and fell and len(rose) + len(fell) == n and len(fell) == 1:
-            headline = f"Every {cname} but {fell[0]} rose {span}"
+            headline = f"Every {cname} but {fell[0]} rose{span}"
             highlight = fell
         elif n >= 3 and rose and fell and len(rose) + len(fell) == n and len(rose) == 1:
-            headline = f"Every {cname} but {rose[0]} fell {span}"
+            headline = f"Every {cname} but {rose[0]} fell{span}"
             highlight = rose
         elif n >= 3 and rose and len(rose) <= 2 and not fell:
-            headline = f"Only {_and(rose)} rose {span}"
+            headline = f"Only {_and(rose)} rose{span}"
             highlight = rose
         elif n >= 3 and fell and len(fell) <= 2 and not rose:
-            headline = f"Only {_and(fell)} fell {span}"
+            headline = f"Only {_and(fell)} fell{span}"
             highlight = fell
         else:
-            headline = f"{_humanize(M)} by {cname} from {t0} to {t1}, one panel each"
+            headline = f"{self._mname(M)} by {cname} from {t0} to {t1}, one panel each"
         headline = _sentence_case(headline)
         rows = [{T: iso(p), C: str(c), M: float(wide.at[p, c])}
                 for c in cats for p in periods if wide.at[p, c] == wide.at[p, c]]
@@ -1544,15 +1640,32 @@ class _Drafter:
                           f"and {_and(below)} {'goes' if len(below) == 1 else 'go'} below it.")
         else:
             commentary = "All panels share one scale, so heights compare directly."
-        alt = (f"Small multiples, one line chart of {_humanize(M)} per {cname} from {t0} to "
+        plain: list[str] = []
+
+        def runs(c: str) -> str:
+            k0, k1 = own[c][0], own[c][1]
+            return (f"{c} runs from {label(k0)} to {label(k1)}" if k0 != p0 and k1 != p1 else
+                    f"{c} starts in {label(k0)}" if k0 != p0 else f"{c} ends in {label(k1)}")
+        if partial:
+            if len(partial) <= 3:
+                said = _and([runs(c) for c in partial])
+            else:
+                said = f"{len(partial)} panels cover only part of {t0} to {t1}"
+                plain.append(f"{len(partial)} panels")
+            commentary += " " + _sentence_case(said) + "."
+        alt = (f"Small multiples, one line chart of {self._mname(M)} per {cname} from {t0} to "
                f"{t1}" + (", each on its own scale" if independent else "") + ": " + "; ".join(
-                   f"{c} goes from {_fmt_value(v0)} to {_fmt_value(v1)}"
+                   f"{c} goes from {_fmt_value(v0)}"
+                   + (f" in {label(own[str(c)][0])}" if own[str(c)][0] != p0 else "")
+                   + f" to {_fmt_value(v1)}"
+                   + (f" in {label(own[str(c)][1])}" if own[str(c)][1] != p1 else "")
                    for c, (v0, v1) in ends.iterrows()) + ".")
         self._add_scene("small-multiples", {
             "id": sid, "headline": headline, "commentary": commentary, "alt": alt,
             "config": {"x": T, "series": C, "y": M, "parse": self.x_parse,
                        "highlight": highlight, "format": _d3_format([r[M] for r in rows]),
                        "scale": "independent" if independent else "shared"},
+            **({"plain_numbers": plain} if plain else {}),
         }, rows)
         why = ("separate series, so each panel has its own scale" if self.series_melt else
                f"the largest panel is {INDEPENDENT_SCALE_RATIO}x or more the smallest, so "
@@ -1589,13 +1702,28 @@ class _Drafter:
         t0, t1 = label(periods[0]), label(periods[-1])
         rank0 = {str(k): i + 1 for i, k in enumerate(first.sort_values(ascending=False).index)}
         rank1 = {str(k): i + 1 for i, k in enumerate(last.sort_values(ascending=False).index)}
-        took = next(label(p) for p in periods if str(full.loc[p].idxmax()) == new
-                    and all(str(full.loc[q].idxmax()) == new for q in periods[periods.index(p):]))
+        took_i = next(i for i, p in enumerate(periods) if str(full.loc[p].idxmax()) == new
+                      and all(str(full.loc[q].idxmax()) == new for q in periods[i:]))
+        took = label(periods[took_i])
+
+        def lead_all(p: Any) -> Optional[str]:
+            col = wide.loc[p].dropna()
+            return str(col.idxmax()) if len(col) else None
+        # The chart ranks the series present in every period, but "rank
+        # first" is said of all of them: a series with gaps that leads (a
+        # region opened later) makes it false (#124).
+        if lead_all(periods[0]) != old or any(lead_all(q) != new for q in periods[took_i:]):
+            first_all = lead_all(periods[0]) if lead_all(periods[0]) != old else lead_all(
+                next(q for q in periods[took_i:] if lead_all(q) != new))
+            self.reasons.append(f"(skipped) bump-chart: {first_all}, which is missing from "
+                                f"some {T} periods, ranks first in one of them, so a ranking "
+                                "of the complete series would name the wrong leader.")
+            return False
         headline = _sentence_case(f"{new} overtook {old} to rank first by {t1}")
         commentary = _sentence_case(
             f"{old} led {self._at(t0)}; {new} has held the top spot since {took}."
             if took != t1 else f"{old} led {self._at(t0)}; {new} took the top spot {self._at(t1)}.")
-        alt = (f"Bump chart ranking each {_humanize(C)} by {_humanize(M)} from {t0} to {t1}: "
+        alt = (f"Bump chart ranking each {_humanize(C)} by {self._mname(M)} from {t0} to {t1}: "
                f"{new} climbs from rank {rank0[new]} to rank 1, and {old} slips from rank 1 "
                f"to rank {rank1[old]}.")
         rows = [{T: (self.axis_label or label)(p), C: str(c), M: full.loc[p, c]}
@@ -1662,7 +1790,7 @@ class _Drafter:
                 f"{second} is next, at {p2}%." if len(tied2) == 1 else
                 f"{group(tied2)} are next, at {p2}% each.",
                 s2, sid, src(second, len(tied) + 1))
-        alt = (f"Waffle chart of {_humanize(M)} by {_humanize(C)}"
+        alt = (f"Waffle chart of {self._mname(M)} by {_humanize(C)}"
                + (f" in {period}" if period else "") + ": "
                + ", ".join(f"{lab} {_pct_str(s * 100)}%" for lab, s in shares) + ".")
         self._add_scene("waffle", {
@@ -1675,9 +1803,10 @@ class _Drafter:
         return True
 
     def _bar_scene(self, L, M, rows: list[tuple[str, float]], why: str, *,
-                   in_order: bool = False) -> None:
+                   in_order: bool = False, counts: Optional[dict[str, int]] = None) -> None:
         """`in_order`: draw the bars in the order given (periods, days of the
-        week) rather than ranked; the text still ranks them."""
+        week) rather than ranked; the text still ranks them. `counts`: how
+        many rows each bar adds up, when it is a sum of rows."""
         sid = "scene-rank"
         given = list(rows)
         rows = sorted(rows, key=lambda lv: -lv[1])
@@ -1714,7 +1843,7 @@ class _Drafter:
                 plain.append(f"the {len(low)} lowest")
             trimmed = (f" (chart keeps the {MAX_BAR_ROWS - len(low)} largest of {n_all} plus "
                        f"the lowest, {lows})")
-        mname = _humanize(M)
+        mname = self._mname(M)
         vt_s, vb_s = _fmt_value(vt), _fmt_value(vb)
         steps: list[dict[str, Any]] = []
         if level:
@@ -1731,6 +1860,14 @@ class _Drafter:
             several_top, several_bottom = len(tops) > 1, len(bottoms) > 1
             lead_note = self._rank_comparison(L, M, sid, top, vt, bottom, vb, T, B,
                                               several_top, several_bottom, len(rows))
+            if (counts and len(rows) > 1 and not several_top and not several_bottom
+                    and counts.get(top) != counts.get(bottom)):
+                # A total over more rows is larger for that reason alone: say
+                # how many each adds up (#123).
+                ct, cb = counts.get(top), counts.get(bottom)
+                lead_note += (f" The totals add up {ct:,} rows for {top} and {cb:,} "
+                              f"for {bottom}.")
+                plain += [f"{ct:,} rows", f"{cb:,} for"]
             first = (f"{T} tie for first" if several_top else f"{top} ranks first")
             steps.append({"headline": _sentence_case(first), "commentary": lead_note,
                           "state": tops if several_top else top})
@@ -1778,7 +1915,7 @@ class _Drafter:
         """The first step's sentence: how far the top is above the bottom. A
         rate or percent is compared in percentage points (#111); a count in
         percent, or as a multiple when the gap is large."""
-        mname = _humanize(M)
+        mname = self._mname(M)
         if n_rows < 2:
             return f"{top} has the highest {mname}."
         single = not several_top and not several_bottom
@@ -1808,8 +1945,11 @@ class _Drafter:
                     _sentence_case(f"{T} have the highest {mname}."))
         fold = fold_phrase(1.0 + p / 100.0)
         if single:
+            # Once the name says how rows combined, the sentence says it too:
+            # "Support's total salary is 125% higher than Legal's" (#123).
             text = (f"{_poss(top)} {mname} is {fold} that of {bottom}." if fold else
-                    f"{top} is {_pct_str(p)}% higher than {bottom}.")
+                    f"{top} is {_pct_str(p)}% higher than {bottom}." if mname == _humanize(M)
+                    else f"{_poss(top)} {mname} is {_pct_str(p)}% higher than {_poss(bottom)}.")
         else:
             text = (f"{Ts} {'have' if several_top else 'has'} {fold} the {mname} of {Bs}."
                     if fold else f"{Ts} {be} {_pct_str(p)}% higher on {mname} than {Bs}.")
@@ -1910,7 +2050,8 @@ class _Drafter:
         T = times[0] if times else None
 
         tokens = set(re.split(r"[^a-z0-9]+", M.lower()))
-        additive = not (tokens & _NON_ADDITIVE_TOKENS) and not self.series_melt
+        additive = (self.agg_choice == "sum" or self.agg_choice == "auto"
+                    and not (tokens & _NON_ADDITIVE_TOKENS) and not self.series_melt)
         work = df.dropna(subset=[M]).copy()
         work[M] = pd.to_numeric(work[M], errors="coerce")
         work = work.dropna(subset=[M])
@@ -1930,7 +2071,7 @@ class _Drafter:
                 f"(note) {M} is a rate or percent, so changes are compared in percentage "
                 "points, not relative percent (pass compare=\"percent\" / --compare percent "
                 "to change)")
-        agg = "sum" if additive else "mean"
+        agg = self.agg = "sum" if additive else "mean"
         if T is not None or C is not None:
             role[M].detail = f"{'summed' if additive else 'averaged'} when rows repeat"
         planned = 0
@@ -1945,6 +2086,9 @@ class _Drafter:
                 work, label = self._whole_periods(work, T.name, C, M, additive, label)
                 if self.per_day:
                     role[M].detail = "averaged per day of each period"
+            if not self.daily:
+                self._note_combined(work, ["__t"] + ([C] if C is not None else []), M,
+                                    f"{T.name} and {C}" if C is not None else T.name)
             self._label = label
             periods = sorted(work["__t"].unique())
             if C is not None:
@@ -1982,7 +2126,7 @@ class _Drafter:
                             leader, follows = dippers[0], "crossing"
                         self.featured.add(leader)
                         subject = (f"{leader} share" if shares else leader if self.series_melt
-                                   else f"{leader} {_humanize(M)}")
+                                   else self._named(leader, M))
                         kind = ("a share, compared in percentage points" if shares and point_scale
                                 else "a share" if shares else
                                 "a rate, compared in percentage points" if point_scale else
@@ -2038,6 +2182,7 @@ class _Drafter:
                                             "periods.")
                 self.reasons.append("(skipped) slope-chart, waffle: no category column.")
         elif C is not None:
+            self._note_combined(work, [C], M, C)
             vals = work.groupby(C)[M].agg(agg)
             total = float(vals.sum())
             if bool((vals >= 0).all()) and (97 <= total <= 103 or 0.97 <= total <= 1.03):
@@ -2055,8 +2200,12 @@ class _Drafter:
 
     def _fallback(self, work, prof, M, C, T, agg) -> None:
         in_order = False      # bars in the data's own order (days of the week, time)
+        counts = None
         if C is not None:
+            self._note_combined(work, [C], M, C)
             vals = work.groupby(C)[M].agg(agg)
+            if self.combined and agg == "sum":
+                counts = {str(k): int(v) for k, v in work.groupby(C)[M].size().items()}
             rows, L = [(str(k), float(v)) for k, v in vals.items()], C
             if next(p for p in prof if p.name == C).detail == "weekday" \
                     and len(rows) <= MAX_BAR_ROWS:
@@ -2075,6 +2224,7 @@ class _Drafter:
                 in_order = len(rows) <= MAX_BAR_ROWS
             elif ids:
                 L = ids[0]
+                self.combined = False
                 rows = [(str(k), float(v)) for k, v in zip(work[L], work[M])]
             else:
                 L = "row"
@@ -2083,7 +2233,7 @@ class _Drafter:
             raise ValueError(f"draft() found no numeric values in {M!r}.")
         self._bar_scene(L, M, rows, "no rule matched; one safe bar chart of the measure"
                         + ("; bars in " + ("time" if C is None else "weekday") + " order"
-                           if in_order else ""), in_order=in_order)
+                           if in_order else ""), in_order=in_order, counts=counts)
 
     # ----- assemble -----
 

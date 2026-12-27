@@ -73,7 +73,8 @@ def test_every_row_level_says_nothing_leads():
     df = pd.DataFrame({"region": ["A", "A", "B", "C"], "sales": [3, 4, 7, 7]})
     d = draft(df, title="T", source="x")
     sc = _scene(d, "scene-rank")
-    assert sc["headline"] == "Every region has the same sales"
+    # A has two rows, added up: the name says so (#123).
+    assert sc["headline"] == "Every region has the same total sales"
     assert sc["steps"][0]["headline"] == "No region leads"
     assert "leads" not in sc["alt"] and "highest" not in sc["alt"]
 

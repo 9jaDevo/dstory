@@ -142,6 +142,45 @@ All notable changes to `dstory` are documented here. This project adheres to
 
 ### Fixed
 
+- **`dstory draft` added up salaries, so the biggest group "led"** (#123).
+  With one row per person, `department, salary` was summed per department:
+  "Support leads on salary" when Legal pays three times more, and vet passed.
+  The same happened to `bill_length_mm` on the penguins data and
+  `total_bill` on the tips data. Two changes:
+  - Whenever rows are combined, the story says how: "Legal leads on average
+    salary", "Support's total salary is 125% higher than Legal's", in the
+    headline, steps, alt text and claims. A ranking of totals adds how many
+    rows each adds up ("The totals add up 157 rows for Male and 87 for
+    Female"), and `explain()` says what was done and how to change it.
+  - Levels each row has are averaged, not summed: salary, wage, pay, fare,
+    rating, grade, BMI, height, weight, mass, length, width, depth, mm, cm,
+    kg, lb, duration, speed, pressure, humidity, elevation, latitude and
+    longitude join price, age, score and rate. `--agg sum` or `--agg mean`
+    (`agg=` in Python) chooses for yourself. Data with one row per category
+    and period reads as before.
+
+- **"The biggest change of any region" left out regions with no first-year
+  figure** (#124). A region that opened in 2021 was dropped from the
+  comparison without a word, and the panels said "Every region rose between
+  2020 and 2024" over it. On World Bank GDP, "the biggest shift of any
+  Country Name" covered 149 of 262. Now the superlative says whom it covers
+  ("...the biggest percentage change of any region with a 2020 figure"), the
+  commentary names who is left out ("East has no 2020 figure, so it is not
+  compared", or "113 other Country Name values have no figure for 1960 or
+  2025..."), and each panel is measured over its own years ("Every region
+  rose. ... East starts in 2021."). The bump chart, which ranks only the
+  series present every year, is skipped when a series with gaps would lead.
+
+- **slope-chart pushed crowded labels off the bottom of the chart** (#125).
+  Four countries that all start near zero (internet use) left "Nigeria 0.1"
+  27 px below the chart, so `dstory draft` blocked its own story at every
+  width. Labels are now kept between the chart's top and bottom: the lowest
+  is pulled back up and the others move up in turn, still in the data's
+  order. The vetter also words this case for what it is: a label that "sits
+  27 px below its chart" because crowded labels were pushed past the edge,
+  where a shorter name would not help, instead of "too long". Copy the
+  recipe again with `dstory scene <project> <id> --from slope-chart --force`.
+
 - **`dstory draft` took a month number for the measure** (#117). With
   `store, year, month, orders`, the month (1 to 12) was the first numeric
   column, so the story was "Total month held steady" and orders were left

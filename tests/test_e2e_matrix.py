@@ -2560,3 +2560,104 @@ def test_drafted_dates_in_pieces_blank_categories_and_spaced_files_pass_vet(tmp_
         res = build(d.story, tmp_path / name, scenes=d.scenes, vendor=True)
         rep = vet(res.html, data=tmp_path / name / "data.json", strict=True)
         assert rep.passed, (name, [i for dim in rep.dimensions for i in dim.issues])
+
+
+# ---- #125: slope-chart labels crowded near the bottom stay on the chart ------
+# Four countries that all start near zero (internet use, Our World in Data):
+# the labels were each pushed 16 px down, and "Nigeria 0.1" fell below the
+# chart, so `dstory draft` blocked its own story.
+
+LOW_SCENES = [
+    {"id": "low-start", "headline": "Every country started near zero",
+     "alt": "Slope chart of internet use, 2000 versus 2024", "dataset": "low-start",
+     "config": {"label": "country", "start": "start", "end": "end", "start_label": "2000",
+                "end_label": "2024", "highlight": ["India"]}},
+    {"id": "low-end", "headline": "And ended near zero",
+     "alt": "Slope chart, falling to near zero", "dataset": "low-end",
+     "config": {"label": "country", "start": "start", "end": "end", "start_label": "2000",
+                "end_label": "2024"}},
+]
+LOW_DATA = {
+    "low-start": [{"country": c, "start": s, "end": e} for c, s, e in (
+        ("Brazil", 2.9, 84.5), ("India", 0.5, 64.9), ("Kenya", 0.3, 35.0), ("Nigeria", 0.1, 41.2))],
+    "low-end": [{"country": c, "start": s, "end": e} for c, s, e in (
+        ("Alpha", 90, 0.4), ("Beta", 70, 0.3), ("Gamma", 50, 0.2), ("Delta", 40, 0.1),
+        ("Epsilon", 30, 0.0))],
+}
+LOW_JS = {"low-start": recipe_js("slope-chart", "low-start"),
+          "low-end": recipe_js("slope-chart", "low-end")}
+
+
+@pytest.fixture(scope="module")
+def low_label_stories(tmp_path_factory):
+    out = {}
+    for mode in ("scroll", "slides"):
+        for extras in (True, False):
+            story = {"meta": dict(META, mode=mode), "scenes": LOW_SCENES, "datasets": LOW_DATA}
+            d = tmp_path_factory.mktemp(f"low-{mode}-{extras}")
+            out[mode, extras] = build(story, d / "p", scenes=LOW_JS, vendor=True,
+                                      a11y_extras=extras, check_claims=False).html
+    return out
+
+
+@pytest.mark.parametrize("mode", ["scroll", "slides"])
+@pytest.mark.parametrize("extras", [True, False], ids=["extras", "plain"])
+@pytest.mark.parametrize("w,h", [(1440, 900), (768, 1024), (390, 844)])
+def test_crowded_slope_labels_stay_on_the_chart(pw, low_label_stories, mode, extras, w, h):
+    from dstory.vet import OFFCHART_AUDIT_JS, TEXT_OVERLAP_AUDIT_JS
+    page = pw.new_page(viewport={"width": w, "height": h})
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(low_label_stories[mode, extras].as_uri(), wait_until="load")
+    page.evaluate("document.fonts && document.fonts.ready")
+    where = f"{mode}/{extras}/{w}"
+    for sid in ("low-start", "low-end"):
+        _show_scene(page, mode, sid)
+        page.wait_for_selector(f"[data-mount='{sid}'] svg text.annotation", state="attached",
+                               timeout=15000)
+        page.wait_for_timeout(1200)          # the end labels fade in
+        off = [x for x in page.evaluate(OFFCHART_AUDIT_JS) if x[0] == sid]
+        assert not off, (where, off)
+        overlap = [x for x in page.evaluate(TEXT_OVERLAP_AUDIT_JS) if x[0] == sid]
+        assert not overlap, (where, overlap)
+        # The labels keep the data's order: the lowest value is printed lowest.
+        ys = page.evaluate(
+            "sid => [...document.querySelectorAll(`[data-mount='${sid}'] svg g.slope`)]"
+            ".map(g => +g.querySelector('text').getAttribute('y'))", sid)
+        starts = [r["start"] for r in LOW_DATA[sid]]
+        by_value = [y for _, y in sorted(zip(starts, ys), key=lambda p: -p[0])]
+        assert by_value == sorted(by_value), (where, sid, ys)
+    page.close()
+    assert not errors, (where, errors)
+
+
+def test_the_internet_draft_passes_and_a_low_label_is_worded_as_low(tmp_path):
+    """#125 end to end, and the vetter's advice: a label below the chart is
+    too low, not too long, and copying the current recipe again would not help."""
+    pytest.importorskip("playwright.sync_api")
+    pd = pytest.importorskip("pandas")
+    from dstory import draft
+    from dstory.vet import browser_available, vet
+    ok, why = browser_available()
+    if not ok:
+        pytest.skip(why)
+    v = {"Brazil": [2.9, 40.6, 84.5], "India": [0.5, 7.5, 64.9], "Kenya": [0.3, 7.2, 35.0],
+         "Nigeria": [0.1, 11.5, 41.2]}
+    df = pd.DataFrame([(y, c, x) for c in v for y, x in zip((2000, 2010, 2024), v[c])],
+                      columns=["year", "country", "share_pct"])
+    d = draft(df, title="Internet")
+    res = build(d.story, tmp_path / "net", scenes=d.scenes, vendor=True)
+    rep = vet(res.html, data=tmp_path / "net" / "data.json", strict=True)
+    assert rep.passed, [i for dim in rep.dimensions for i in dim.issues]
+    # A hand-written scene that draws a label below its chart.
+    story = {"meta": dict(META), "scenes": [dict(LOW_SCENES[0], id="hand", dataset="low-start")],
+             "datasets": {"low-start": LOW_DATA["low-start"]}}
+    js = {"hand": "STORY.register('hand', (mount) => { const svg = d3.select(mount).append('svg')"
+                  ".attr('viewBox', '0 0 600 300').style('width', '100%');"
+                  "svg.append('rect').attr('width', 600).attr('height', 300).attr('fill', 'none');"
+                  "svg.append('text').attr('x', 40).attr('y', 340).text('Nigeria 0.1');"
+                  " return null; });"}
+    res = build(story, tmp_path / "hand", scenes=js, vendor=True, check_claims=False)
+    rep = vet(res.html, data=tmp_path / "hand" / "data.json")
+    said = " ".join(i for dim in rep.dimensions for i in dim.issues)
+    assert "sits" in said and "below its chart" in said and "too long" not in said, said
