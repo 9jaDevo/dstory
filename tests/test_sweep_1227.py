@@ -11,7 +11,11 @@ category is missing from one end of the time range.
       2021.
 #125 (slope-chart labels pushed below the chart) and its browser checks:
 tests/test_e2e_matrix.py.
+#127: the opener said "Gadget made up 42%" then "Widget was next, at 42%"
+      when both sold 140 units.
 """
+import json
+
 import pytest
 
 pd = pytest.importorskip("pandas")
@@ -233,3 +237,67 @@ def test_the_cli_says_how_to_credit_the_data(tmp_path):
     res = CliRunner().invoke(cli, ["draft", str(f), "-o", str(tmp_path / "b"), "--no-vet",
                                    "--source", "Test data"])
     assert "add --source" not in res.output
+
+
+# ---- #127: the opener names tied parts together ------------------------------
+
+def _quarters(last: dict[str, float]) -> pd.DataFrame:
+    base = {"Widget": [120, 130, 128, 150], "Gadget": [80, 95, 110, 125],
+            "Doohickey": [40, 38, 45, 44], "Gizmo": [30, 31, 33, 35]}
+    rows = []
+    for i, q in enumerate(["Q1 2023", "Q2 2023", "Q3 2023", "Q4 2023", "Q1 2024"]):
+        for p, vals in base.items():
+            if p in last:
+                rows.append({"Quarter": q, "Product": p,
+                             "Units": vals[i] if i < 4 else last[p]})
+    return pd.DataFrame(rows)
+
+
+def _opener(d) -> dict:
+    sc = next(s for s in d.story["scenes"] if s["id"] == "scene-opener")
+    return sc
+
+
+def _clean(rep) -> None:
+    assert rep.passed, [i for dim in rep.dimensions for i in dim.issues]
+    assert not [n for dim in rep.dimensions for n in dim.notes if "say they tie" in n]
+
+
+def test_two_tied_parts_are_named_together(tmp_path):
+    d = draft(_quarters({"Widget": 140, "Gadget": 140, "Doohickey": 50}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] in (
+        "In Q1 2024, Gadget and Widget made up the largest parts of the total: 42% each",
+        "In Q1 2024, Widget and Gadget made up the largest parts of the total: 42% each")
+    assert f["commentary"] == "Doohickey was next, at 15%."
+    assert "are the largest parts, equal in size" in _opener(d)["alt"]
+    assert "was next, at 42%" not in json.dumps(d.story)
+    assert any("tie for first in Q1 2024" in r for r in d.reasons)
+    _clean(_static_vet(tmp_path, d))
+
+
+def test_all_parts_equal_and_more_than_three_tied(tmp_path):
+    d = draft(_quarters({"Widget": 50, "Gadget": 50, "Doohickey": 50}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"].endswith("made up equal parts of the total: 33% each")
+    assert "commentary" not in f
+    d = draft(_quarters({"Widget": 60, "Gadget": 60, "Doohickey": 60, "Gizmo": 60}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] == "In Q1 2024, 4 Product values made up equal parts of the total: 25% each"
+    assert "4 Product values" in _opener(d)["plain_numbers"]
+    _clean(_static_vet(tmp_path, d))
+
+
+def test_no_tie_reads_as_before_and_close_shares_are_told_apart(tmp_path):
+    d = draft(_quarters({"Widget": 150, "Gadget": 140, "Doohickey": 50}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] == "In Q1 2024, Widget made up 44% of the total"
+    assert f["commentary"] == "Gadget was next, at 41%."
+    assert "plain_numbers" not in _opener(d)
+    # 167 and 166 of 500 both round to 33%: the text says 33.4% and 33.2%.
+    d = draft(_quarters({"Widget": 167, "Gadget": 166, "Doohickey": 100, "Gizmo": 67}),
+              title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] == "In Q1 2024, Widget made up 33.4% of the total"
+    assert f["commentary"] == "Gadget was next, at 33.2%."
+    _clean(_static_vet(tmp_path, d))

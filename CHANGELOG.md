@@ -175,6 +175,16 @@ All notable changes to `dstory` are documented here. This project adheres to
 
 ### Fixed
 
+- **The opener called a tied part "next"** (#127). With Gadget and Widget
+  both at 140 units, the second frame said "In Q1 2024, Gadget made up 42% of
+  the total" and "Widget was next, at 42%". Tied parts are now named
+  together, as the waffle has done since #113: "Gadget and Widget made up the
+  largest parts of the total: 42% each", then "Doohickey was next, at 15%".
+  When every part ties, the frame says so; past three tied parts, it gives a
+  count. Two shares that round alike are told apart ("33.4%", "33.2%"). The
+  alt text follows, and the bump chart's skip line no longer says one part
+  "leads in both" periods when there is a tie.
+
 - **`dstory draft` added up salaries, so the biggest group "led"** (#123).
   With one row per person, `department, salary` was summed per department:
   "Support leads on salary" when Legal pays three times more, and vet passed.
