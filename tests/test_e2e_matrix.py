@@ -1215,18 +1215,44 @@ def test_every_kind_links_its_claim_and_the_receipt_opens(pw, receipt_stories, e
 
 
 @pytest.mark.parametrize("extras", [True, False], ids=["extras", "plain"])
-def test_slides_leave_the_claim_text_plain_for_now(pw, receipt_stories, extras):
-    """Receipts are scroll mode only until milestone 2 of #76: a deck moves on
-    any click. The text must be whole, and the deck must still walk."""
+def test_in_a_deck_every_kind_links_its_claim_and_the_deck_stays_put(pw, receipt_stories, extras):
+    """Receipts in slide decks (#76, milestone 2): every claim is linked as in
+    scroll mode, each receipt opens on its own slide without moving the deck
+    (not on a click, not on an arrow key inside the panel), the text is
+    whole, and the deck still walks to its end."""
     page, errors = _open_receipts(pw, receipt_stories["slides", extras], 1280, 720)
     page.wait_for_selector("[data-slide-controls]:not([hidden])", timeout=15000)
-    assert page.locator(".receipt-link").count() == 0
+    found = {el.get_attribute("data-receipt"): el for el in page.locator(".receipt-link").all()}
+    assert set(found) == set(RECEIPT_LINKS)
     assert page.locator("#r-simple h2").text_content() == "Solar output tripled between 2019 and 2024"
     total = int(page.text_content("[data-slide-indicator]").split(" / ")[1])
+    opened = set()
     for _ in range(total):
+        at = page.text_content("[data-slide-indicator]")
+        for cid, link in found.items():
+            if cid in opened or not link.evaluate(
+                    "el => !!el.closest('.is-current') && el.getClientRects().length > 0"):
+                continue
+            link.click()
+            page.wait_for_selector("dialog.receipt[open]", timeout=5000)
+            assert page.evaluate("document.querySelector('dialog.receipt').dataset.receiptCheck") == "ok", cid
+            page.keyboard.press("ArrowRight")      # inside the panel: the deck stays put
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(60)
+            assert page.locator("dialog.receipt[open]").count() == 0, cid
+            assert page.text_content("[data-slide-indicator]") == at, cid
+            opened.add(cid)
         page.keyboard.press("ArrowRight")
-        page.wait_for_timeout(60)
+        page.wait_for_timeout(120)
     assert page.text_content("[data-slide-indicator]") == f"{total} / {total}"
+    assert opened == set(RECEIPT_LINKS), set(RECEIPT_LINKS) - opened
+    # The list at the end has every claim, the one the custom scene hands
+    # over with STORY.receipt included, and that figure has its footnote.
+    assert page.locator("[data-receipts-index] li[data-receipt-note]").count() == len(RECEIPT_LINKS)
+    note = found["c-custom"].get_attribute("data-receipt-note")
+    assert note and page.locator(f"#receipt-note-{note}").count() == 1
+    assert page.locator("[data-receipts-index] summary").text_content() == \
+        f"How the {len(RECEIPT_LINKS)} numbers in this story were checked"
     assert not errors, errors
     page.close()
 

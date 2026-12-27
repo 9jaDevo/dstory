@@ -46,7 +46,8 @@ All notable changes to `dstory` are documented here. This project adheres to
     says whether it still holds.
   - **The end of the story.** "How the 6 numbers in this story were checked"
     lists every checked figure with its sentence and arithmetic, each with a
-    button that opens its proof.
+    button that opens its proof. A figure a custom scene hands over with
+    `STORY.receipt(el, "claim-id")` is listed too.
   - **Print.** Each figure carries a footnote number, and the list at the end
     prints open, so the arithmetic is on the page.
   - `dstory vet` opens each receipt from the list too, fails a ranking the
