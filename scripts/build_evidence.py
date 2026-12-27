@@ -416,6 +416,15 @@ def c_offchart(ctx):
                   '.attr("font-size", 12).text("Record low for coal since records began");')
 
 
+def c_proof_list(ctx):
+    # A page script, or a theme's CSS, that drops the list of checked numbers
+    # from the end of the story (#76, milestone 2).
+    ctx.show("the list of checked numbers at the end of the story",
+             "a page script that removes it")
+    ctx.inject_js("scene-trend", 'setTimeout(() => document.querySelector('
+                  '"details.receipts-index")?.remove(), 300);')
+
+
 def c_overlap(ctx):
     ctx.show("the recipe as shipped", "two annotations added at the same spot")
     ctx.inject_js("scene-trend",
@@ -726,6 +735,9 @@ CASES: list[Case] = [
     Case("blank-chart", "chart", "china", "The chart never draws", c_blank, browser=True),
     Case("tiny-text-phone", "chart", "china", "Chart text too small to read on a phone", c_tiny, browser=True),
     Case("label-off-chart", "chart", "china", "A label runs off the edge of the chart", c_offchart, browser=True),
+    Case("proof-list-removed", "chart", "china",
+         "A script removes the list of checked numbers at the end of the story (#76)",
+         c_proof_list, browser=True),
     Case("labels-overlap", "chart", "china", "Two labels printed on top of each other", c_overlap, browser=True),
     Case("low-contrast", "chart", "electricity", "Chart text nearly invisible against the page",
          c_contrast, browser=True),

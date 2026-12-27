@@ -3469,21 +3469,41 @@ RECEIPTS_AUDIT_JS = r"""
       onPage: !!(section && wordsOf(section).includes(norm(m.said))) });
   });
   const x = window.scrollX, y = window.scrollY;
-  for (const link of document.querySelectorAll(".receipt-link[data-receipt]")) {
-    const claim = link.dataset.receipt;
-    link.click();
+  // In a deck, opening a receipt must not move it (#76, milestone 2).
+  const deckAt = () => location.hash + "|" + ((document.querySelector("[data-slide-indicator]") || {}).textContent || "");
+  const before = deckAt();
+  const openOne = async (el, claim, kind) => {
+    el.click();
     await new Promise(r => setTimeout(r, 30));
     const d = document.querySelector("dialog.receipt");
-    if (!d || !d.open || d.dataset.receiptClaim !== claim) { out.opened.push({ claim, open: false }); continue; }
+    if (!d || !d.open || d.dataset.receiptClaim !== claim) return { claim, kind, open: false };
     const r = d.getBoundingClientRect();
-    out.opened.push({ claim, open: true, check: d.dataset.receiptCheck,
+    const got = { claim, kind, open: true, check: d.dataset.receiptCheck,
       value: d.dataset.receiptValue === undefined ? null : Number(d.dataset.receiptValue),
+      rank: d.dataset.receiptRank || null,
       fits: r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1 && r.bottom <= window.innerHeight + 1,
       focus: d.contains(document.activeElement),
-      rows: d.querySelectorAll(".receipt__rows tbody tr").length });
+      rows: d.querySelectorAll(".receipt__rows tbody tr").length };
     d.close();
     await new Promise(r => setTimeout(r, 0));
+    return got;
+  };
+  for (const link of document.querySelectorAll(".receipt-link[data-receipt]")) {
+    out.opened.push(await openOne(link, link.dataset.receipt, "figure"));
   }
+  // The list at the end of the story (a runtime that has one): every claim
+  // with a figure on the page is in it, and its button opens its receipt.
+  if (rt.notes) {
+    const idx = document.querySelector("details.receipts-index");
+    const want = Object.keys(rt.notes);
+    const listed = idx ? [...idx.querySelectorAll("li[data-receipt-note] [data-receipt]")] : [];
+    out.index = { present: !!idx, want, listed: listed.map(b => b.dataset.receipt) };
+    const wasOpen = idx ? idx.open : false;
+    if (idx) idx.open = true;
+    for (const b of listed) out.opened.push(await openOne(b, b.dataset.receipt, "list"));
+    if (idx) idx.open = wasOpen;
+  }
+  out.moved = deckAt() !== before;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   window.scrollTo(x, y);
   return out;
@@ -3513,11 +3533,26 @@ def _receipt_findings(audit: Any, values: dict[str, float]
             fails.append(f"scene {m['scene']!r} should say \"{m['said']}\" (claim "
                          f"{m['claim']!r}), but the page does not: what the reader sees is "
                          "not what data.json says.")
+    index = audit.get("index")
+    if isinstance(index, dict) and index.get("want"):
+        if not index.get("present"):
+            fails.append("the list of checked numbers at the end of the story is missing.")
+        else:
+            gone = [c for c in index["want"] if c not in (index.get("listed") or [])]
+            if gone:
+                fails.append("the list of checked numbers at the end of the story leaves out "
+                             + ", ".join(repr(c) for c in gone) + ".")
+    if audit.get("moved"):
+        fails.append("opening a receipt moved the deck to another slide.")
     for o in audit.get("opened") or []:
         cid = o.get("claim")
+        where = " from the list at the end of the story" if o.get("kind") == "list" else ""
         if not o.get("open"):
-            fails.append(f"the receipt for claim {cid!r} did not open.")
+            fails.append(f"the receipt for claim {cid!r} did not open{where}.")
             continue
+        if o.get("rank") == "differs":
+            fails.append(f"the receipt for claim {cid!r} ranks it differently in the browser "
+                         "from what the claim says.")
         got, want = o.get("value"), values.get(str(cid))
         if o.get("check") == "missing" or got is None:
             fails.append(f"the receipt for claim {cid!r} could not recompute its number in "

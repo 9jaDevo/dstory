@@ -250,7 +250,7 @@ def write_page(res: dict[str, Any]) -> None:
                     f"{'opens its' if s['receipts'] == 1 else 'open their'} rows and arithmetic, "
                     "recomputed in your browser: click one with a dotted underline."
                     if s.get("receipts") else
-                    "Not in a slide deck yet: receipts are in scroll stories for now.")
+                    "No claim in this story has a figure to link.")
         sections.append(f"""
 <section id="{esc(s['slug'])}" class="story">
   <p class="topic">{esc(s['topic'])} &middot; {esc(s['theme'])} &middot; {esc(s['mode'])}</p>
@@ -346,9 +346,10 @@ def write_page(res: dict[str, Any]) -> None:
 picked, the headlines, the alt text, the data table under each chart and the claims the vetter
 checks. Nobody edited anything between the command and this page. Each story is embedded as the
 real file, so you can scroll it here, switch it to a phone width, or open it on its own.</p>
-<p>In the scroll stories, a number with a dotted underline is a receipt. Click it, or tab to it
-and press Enter: the story shows the rows the number was worked out from and the arithmetic, and
-recomputes the result in your browser from the data inside the file.</p>
+<p>In every story, decks included, a number with a dotted underline is a receipt. Click it, or
+tab to it and press Enter: the story shows the rows the number was worked out from and the
+arithmetic, and recomputes the result in your browser from the data inside the file. At the end
+of each story, a list shows how every number was checked; printed, each number is a footnote.</p>
 <p>You can check all of it. The data is linked, the command is shown, and
 <a href="https://github.com/dkedar7/dstory/blob/main/scripts/build_stories.py">scripts/build_stories.py</a>
 rebuilds this page from scratch. A test runs every command again and fails if what it writes no

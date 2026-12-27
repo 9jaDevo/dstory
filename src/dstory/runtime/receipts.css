@@ -174,6 +174,52 @@ dialog.receipt::backdrop { background: rgba(0, 0, 0, 0.4); }
   cursor: pointer;
 }
 
+/* "The biggest shift of any source": the ranking it was checked against. */
+.receipt__ranking { margin-top: 1rem; }
+.receipt__rank-list {
+  margin: 0;
+  padding: 0 0 0 2.2rem;
+  font-variant-numeric: tabular-nums;
+}
+.receipt__rank-list li { padding: 0.15rem 0.35rem; }
+.receipt__rank-list li > span { display: inline-block; min-width: 50%; }
+.receipt__rank-list li > .num { min-width: 0; float: inline-end; }
+.receipt__rank-me {
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent, currentColor) 22%, transparent);
+  border-radius: 4px;
+}
+
+/* The end of the story: every checked number, numbered as its footnote. */
+.receipts-index { margin: 1.5rem 0 1rem; text-align: start; }
+.receipts-index > summary {
+  cursor: pointer;
+  font-weight: 600;
+  width: fit-content;
+}
+.receipts-index > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 3px; }
+.receipts-index__lede { margin: 0.6rem 0; font-size: 0.9rem; opacity: 0.85; }
+.receipts-index__list { margin: 0; padding: 0 0 0 1.6rem; font-size: 0.92rem; }
+.receipts-index__list li { margin: 0 0 0.6rem; }
+.receipts-index__said { font-weight: 600; }
+.receipts-index__math {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  opacity: 0.9;
+}
+.receipts-index__proof {
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--accent, currentColor);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.receipts-index__proof:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 3px; }
+
 /* A phone: the panel is a sheet at the bottom of the screen. */
 @media (max-width: 640px) {
   dialog.receipt {
@@ -189,4 +235,16 @@ dialog.receipt::backdrop { background: rgba(0, 0, 0, 0.4); }
 @media print {
   .receipt-link { text-decoration: none; }
   dialog.receipt { display: none; }
+  /* Each figure carries its footnote number; the list at the end (opened
+     for print) holds the arithmetic. */
+  .receipt-link[data-receipt-note]::after {
+    content: attr(data-receipt-note);
+    margin-inline-start: 0.1em;
+    font-size: 0.65em;
+    vertical-align: super;
+    line-height: 0;
+  }
+  .receipts-index > summary { list-style: none; }
+  .receipts-index__proof { display: none; }
+  .receipts-index__list li { break-inside: avoid; }
 }

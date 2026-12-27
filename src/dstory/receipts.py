@@ -15,8 +15,8 @@ from typing import Any, Optional
 
 from .prep import _FROM_OPS, recompute_claim
 
-# What milestone 1 shows a receipt for. A claim with a `rank` gets the
-# receipt of its number; the ranking itself is checked at build time.
+# What a receipt is shown for. A claim with a `rank` ("the biggest shift of
+# any source") also lists the ranking, recomputed in the browser (milestone 2).
 RECEIPT_OPS = ("pct", "pp", "ratio", "value", "share")
 
 _POINTS_AFTER_RE = re.compile(r"^(?:\s*|-)(?:percentage[- ]points?|points?|pp)\b", re.I)
@@ -183,12 +183,10 @@ def _backed(data: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]
 
 
 def runtime_wanted(data: dict[str, Any]) -> bool:
-    """Whether a bundle of this story carries the receipts runtime: a scroll
-    story with a claim a receipt can be shown for, in a scene that has not
-    turned receipts off. Any other story is byte for byte what it was."""
-    meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
-    if meta.get("mode") == "slides":        # milestone 2 of #76
-        return False
+    """Whether a bundle of this story carries the receipts runtime: a story
+    (scroll or slides) with a claim a receipt can be shown for, in a scene
+    that has not turned receipts off. Any other story is byte for byte what
+    it was."""
     return any(receipts_wanted(data, scene) for _, scene in _backed(data))
 
 
@@ -197,11 +195,9 @@ def receipt_marks(data: dict[str, Any]) -> list[dict[str, Any]]:
     [{"claim", "scene", "field", "start", "end", "said"}, ...].
 
     `field` is a path into the scene ("headline", "steps.0.commentary") and
-    start/end are offsets into that text. Empty in slides mode (milestone 2)
-    and for scenes with "a11y": {"receipts": false}."""
+    start/end are offsets into that text. Empty for scenes with "a11y":
+    {"receipts": false}."""
     meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
-    if meta.get("mode") == "slides":
-        return []
     lang = meta.get("lang")
     order = {s.get("id"): i for i, s in enumerate(data.get("scenes") or []) if isinstance(s, dict)}
     marks: list[dict[str, Any]] = []
