@@ -156,6 +156,14 @@ All notable changes to `dstory` are documented here. This project adheres to
 
 ### Changed
 
+- A story that names no source gets one note from `dstory vet`, not one per
+  scene. A first `dstory draft` without `--source` used to end with a note
+  asking for a citation in data.json, then "Scene scene-trend has no
+  source_line", once for each chart. The note now says both at once and that
+  `--source "..."` writes them, and `dstory draft` prints the command to run
+  again with it. A story with a source still names each scene that lacks a
+  source line.
+
 - `dstory draft` says what is wrong with a table it cannot draft, in the
   terms of the file (#100): `sales.csv has column names (region, sales) and
   no rows.`, `sales.csv has one row. A story needs at least two values to

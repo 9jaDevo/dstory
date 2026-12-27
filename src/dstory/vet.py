@@ -2365,6 +2365,15 @@ def check_palette_reuse(html: str, data: dict[str, Any]) -> list[str]:
     return issues
 
 
+def _plural_scenes(ids: list[str]) -> str:
+    """'scene-trend', 'scene-trend and scene-shift', '3 scenes (a, b and c)'."""
+    if len(ids) == 1:
+        return f"scene {ids[0]}"
+    named = ", ".join(ids[:-1]) + f" and {ids[-1]}" if len(ids) <= 4 else \
+        ", ".join(ids[:3]) + f" and {len(ids) - 3} more"
+    return f"{len(ids)} scenes ({named})"
+
+
 def check_editorial(html: str, data: dict[str, Any]) -> Dimension:
     r = Dimension("Editorial integrity")
     # Scan the static HTML and the text the runtime renders from data.json.
@@ -2385,21 +2394,27 @@ def check_editorial(html: str, data: dict[str, Any]) -> Dimension:
         r.fail("data.json meta.title is empty.")
     if not meta.get("published"):
         r.note("data.json meta.published is empty — add a publish date.")
-    if not meta.get("sources"):
+    # Only demand a source_line when the scene actually references data. A
+    # `simple` scene with no `dataset` is just typography or commentary; bleed
+    # and custom scenes are chrome-free by design.
+    unsourced = [str(s.get("id", "?")) for s in data.get("scenes", [])
+                 if s.get("kind", "") not in ("bleed", "custom")
+                 and (s.get("dataset") or s.get("frames")) and not s.get("source_line")]
+    no_sources = not meta.get("sources")
+    if no_sources:
+        # One cause, one note: a story that names no source has no source
+        # lines either, and a scene-by-scene list of them is noise.
         r.note("data.json meta.sources is empty — add at least one source citation, e.g. "
                '"sources": [{"name": "IEA World Energy Outlook 2024", "url": "https://..."}] '
-               "(a plain string works too).")
+               "(a plain string works too)."
+               + (f" No source_line under {_plural_scenes(unsourced)} either. "
+                  '`dstory draft --source "..."` (draft(source=...)) writes both.'
+                  if unsourced else ""))
 
     for s in data.get("scenes", []):
-        kind = s.get("kind", "")
-        # Bleed and custom scenes are intentionally chrome-free / data-free; skip.
-        if kind in ("bleed", "custom"):
+        if s.get("kind", "") in ("bleed", "custom"):
             continue
-        # Only demand a source_line when the scene actually references data.
-        # A `simple` scene with no `dataset` is just typography or commentary —
-        # no source needed. The check should fire only when data is present.
-        references_data = bool(s.get("dataset")) or bool(s.get("frames"))
-        if references_data and not s.get("source_line"):
+        if not no_sources and str(s.get("id", "?")) in unsourced:
             r.note(f"Scene {s.get('id', '?')} has no source_line — add one for stories with data.")
         h = s.get("headline", "") if _scene_text_shown(s) else ""
         if re.search(r"\b(analysis|overview|summary|breakdown)\b\s*$", h, re.I):

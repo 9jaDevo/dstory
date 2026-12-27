@@ -201,3 +201,35 @@ def test_a_leader_with_gaps_is_not_ranked_out_of_the_bump_chart():
     complete = df[df.region != "East"]
     race = _scene(draft(complete, title="Race", max_scenes=6), "scene-race")
     assert race["headline"] == "A overtook B to rank first by 2024"
+
+
+# ---- hardening: one note for a story that names no source -------------------
+
+def test_a_story_with_no_source_gets_one_note_that_names_the_flag():
+    from dstory.vet import check_editorial
+    d = draft(_regions(), title="Regions")
+    notes = check_editorial("<html lang='en'><body></body></html>", d.story).notes
+    src = [n for n in notes if "source" in n.lower()]
+    assert len(src) == 1, src
+    assert "meta.sources is empty" in src[0] and '--source "..."' in src[0]
+    assert "No source_line under 3 scenes (scene-trend, scene-panels and scene-shift)" in src[0]
+    # With a source, a scene that still lacks a source line is named on its own.
+    d = draft(_regions(), title="Regions", source="Test data")
+    d.story["scenes"][1].pop("source_line")
+    notes = check_editorial("<html lang='en'><body></body></html>", d.story).notes
+    assert [n for n in notes if "source" in n.lower()] == [
+        "Scene scene-panels has no source_line — add one for stories with data."]
+
+
+def test_the_cli_says_how_to_credit_the_data(tmp_path):
+    from click.testing import CliRunner
+
+    from dstory.cli import cli
+    f = tmp_path / "regions.csv"
+    _regions().to_csv(f, index=False)
+    res = CliRunner().invoke(cli, ["draft", str(f), "-o", str(tmp_path / "a"), "--no-vet"])
+    assert res.exit_code == 0, res.output
+    assert 'add --source: dstory draft regions.csv --source "Who published it"' in res.output
+    res = CliRunner().invoke(cli, ["draft", str(f), "-o", str(tmp_path / "b"), "--no-vet",
+                                   "--source", "Test data"])
+    assert "add --source" not in res.output

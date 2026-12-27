@@ -927,6 +927,18 @@ def run_all(*, browser: bool, only: Optional[str] = None, tmp: Optional[Path] = 
             "cases": results}
 
 
+# Report dimensions only a browser run fills in, and the notes a browser run
+# files under a static dimension (it counts the mounts on the drawn page).
+BROWSER_DIMS = ("Renders correctly", "Visual quality")
+BROWSER_NOTES = ("chart mount(s) have no aria-label", "pointer check")
+
+
+def from_browser(said: str) -> bool:
+    dim, _, text = said.partition(": ")
+    return (dim in BROWSER_DIMS or text.startswith("viewport ")
+            or any(m in text for m in BROWSER_NOTES))
+
+
 def refresh(with_browser: tuple[str, ...] = ()) -> dict[str, Any]:
     """The results of the last full run, with every case that needs no
     browser run again. For a machine that cannot hold the full run in memory,
@@ -954,8 +966,13 @@ def refresh(with_browser: tuple[str, ...] = ()) -> dict[str, Any]:
             # A chart case recorded before strict verdicts were: its notes say.
             cases.append({**was, "strict": was.get("strict")
                           or strict_verdict(was["verdict"], was["said"])})
-        elif was and was["verdict"] == r["verdict"] and len(was["said"]) > len(r["said"]):
-            cases.append({**r, "said": was["said"]})     # the browser run said more
+        elif was and was["verdict"] == r["verdict"]:
+            # Keep what only the browser run could say (its own dimensions);
+            # the static messages are today's, so a reworded note is not kept
+            # in its old words.
+            seen = set(r["said"])
+            extra = [x for x in was["said"] if from_browser(x) and x not in seen]
+            cases.append({**r, "said": r["said"] + extra})
         else:
             cases.append(r)
     return {"dstory": new["dstory"], "browser": True,
