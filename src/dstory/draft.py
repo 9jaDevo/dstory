@@ -1296,20 +1296,47 @@ class _Drafter:
         last = full.loc[periods[-1]].sort_values(ascending=False)
         total1 = float(last.sum())
         frame2 = {"headline": "", "commentary": ""}
+        lead, tied, plain = "", [], []
         if total1 > 0:
-            (lead, vl), (second, vs) = (str(last.index[0]), float(last.iloc[0])), \
-                                       (str(last.index[1]), float(last.iloc[1]))
+            shares = [(str(k), float(v) / total1) for k, v in last.items()]
+            lead, s1 = shares[0]
+            # Parts that tie are named together, as the waffle does (#113):
+            # "Gadget made up 42%" then "Widget was next, at 42%" is false
+            # when both are 140 of 330 (#127).
+            tied = [lab for lab, sh in shares if _same(sh, s1)]
+
+            def group(labs: list[str]) -> str:
+                if len(labs) <= 3:
+                    return _and(labs)
+                plain.append(f"{len(labs)} {_humanize(C)} values")
+                return f"{len(labs)} {_humanize(C)} values"
+
             def share_src(lab, rank):
                 a1 = axis(periods[-1])
                 return {"op": "share", "part": {"sum": M, "where": {T: a1, C: lab}},
                         "whole": {"sum": M, "where": {T: a1}}, "rank": {"by": C, "is": rank}}
-            frame2["headline"] = self._share_claim(
-                "c-opener-lead", f"In {t1}, {lead} made up {_pct_str(vl / total1 * 100)}% "
-                                 f"of the total", vl / total1, sid, share_src(lead, 1))
-            frame2["commentary"] = self._share_claim(
-                "c-opener-next", f"{second} was next, at {_pct_str(vs / total1 * 100)}%.",
-                vs / total1, sid, share_src(second, 2))
-            self.featured.add(lead)
+            p1 = _pct_str(s1 * 100)
+            if len(tied) < len(shares):
+                p1, p2 = _pct_pair(s1 * 100, shares[len(tied)][1] * 100)
+            if len(tied) == len(shares):
+                head = f"In {t1}, {group(tied)} made up equal parts of the total: {p1}% each"
+            elif len(tied) > 1:
+                head = (f"In {t1}, {group(tied)} "
+                        + ("made up the largest parts of the total" if len(tied) <= 3
+                           else "tie for the largest part of the total") + f": {p1}% each")
+            else:
+                head = f"In {t1}, {lead} made up {p1}% of the total"
+            frame2["headline"] = self._share_claim("c-opener-lead", head, s1, sid,
+                                                   share_src(lead, 1))
+            if len(tied) < len(shares):
+                second, s2 = shares[len(tied)]
+                tied2 = [lab for lab, sh in shares if _same(sh, s2)]
+                frame2["commentary"] = self._share_claim(
+                    "c-opener-next",
+                    f"{second} was next, at {p2}%." if len(tied2) == 1 else
+                    f"{group(tied2)} were next, at {p2}% each.",
+                    s2, sid, share_src(second, len(tied) + 1))
+            self.featured.update(tied)
         else:
             frame2["headline"] = _sentence_case(f"Each {_humanize(C)} on its own")
         # The axis title reads like the headline ("terawatt hours"), not like
@@ -1329,7 +1356,10 @@ class _Drafter:
         alt = (f"Animated chart of total {named} by {T}, {t0} to {t1}, as bars stacked by "
                f"{cname} (from {_fmt_value(pts[0][1])} to {_fmt_value(pts[-1][1])}), which then "
                f"split into one line per {cname}"
-               + (f"; in {t1} {lead} is the largest part" if total1 > 0 else "") + ".")
+               + ("" if total1 <= 0 else
+                  f"; in {t1} {lead} is the largest part" if len(tied) == 1 else
+                  f"; in {t1} {_and(tied)} are the largest parts, equal in size"
+                  if len(tied) < ncat else f"; in {t1} every part is the same size") + ".")
         scene = {
             "id": sid, "kind": "vizzu", "dataset": sid.removeprefix("scene-"),
             "source_line": self._source_line(), "alt": alt,
@@ -1337,6 +1367,7 @@ class _Drafter:
                        {"name": M, "type": "measure"}],
             "frames": [{"headline": h1, "commentary": c1, "config": stacked},
                        {**frame2, "config": split}],
+            "plain_numbers": list(dict.fromkeys(plain)) or None,
         }
         scene = {k: v for k, v in scene.items() if v not in (None, "")}
         scene["frames"] = [{k: v for k, v in f.items() if v not in (None, "")}
@@ -1694,7 +1725,13 @@ class _Drafter:
         first, last = full.loc[periods[0]], full.loc[periods[-1]]
         old, new = str(first.idxmax()), str(last.idxmax())
         # A tie at the top is not an overtake.
-        if old == new or (first == first.max()).sum() > 1 or (last == last.max()).sum() > 1:
+        tie_at = [label(p) for p, row in ((periods[0], first), (periods[-1], last))
+                  if (row == row.max()).sum() > 1]
+        if tie_at:
+            self.reasons.append(f"(skipped) bump-chart: {C} values tie for first in "
+                                f"{_and(tie_at)}, so no one overtook (#127).")
+            return False
+        if old == new:
             self.reasons.append(f"(skipped) bump-chart: the top {C} did not change "
                                 f"({new} leads in both {label(periods[0])} and "
                                 f"{label(periods[-1])}).")

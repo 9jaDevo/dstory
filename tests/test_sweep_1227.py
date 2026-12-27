@@ -11,7 +11,11 @@ category is missing from one end of the time range.
       2021.
 #125 (slope-chart labels pushed below the chart) and its browser checks:
 tests/test_e2e_matrix.py.
+#127: the opener said "Gadget made up 42%" then "Widget was next, at 42%"
+      when both sold 140 units.
 """
+import json
+
 import pytest
 
 pd = pytest.importorskip("pandas")
@@ -201,3 +205,99 @@ def test_a_leader_with_gaps_is_not_ranked_out_of_the_bump_chart():
     complete = df[df.region != "East"]
     race = _scene(draft(complete, title="Race", max_scenes=6), "scene-race")
     assert race["headline"] == "A overtook B to rank first by 2024"
+
+
+# ---- hardening: one note for a story that names no source -------------------
+
+def test_a_story_with_no_source_gets_one_note_that_names_the_flag():
+    from dstory.vet import check_editorial
+    d = draft(_regions(), title="Regions")
+    notes = check_editorial("<html lang='en'><body></body></html>", d.story).notes
+    src = [n for n in notes if "source" in n.lower()]
+    assert len(src) == 1, src
+    assert "meta.sources is empty" in src[0] and '--source "..."' in src[0]
+    assert "No source_line under 3 scenes (scene-trend, scene-panels and scene-shift)" in src[0]
+    # With a source, a scene that still lacks a source line is named on its own.
+    d = draft(_regions(), title="Regions", source="Test data")
+    d.story["scenes"][1].pop("source_line")
+    notes = check_editorial("<html lang='en'><body></body></html>", d.story).notes
+    assert [n for n in notes if "source" in n.lower()] == [
+        "Scene scene-panels has no source_line — add one for stories with data."]
+
+
+def test_the_cli_says_how_to_credit_the_data(tmp_path):
+    from click.testing import CliRunner
+
+    from dstory.cli import cli
+    f = tmp_path / "regions.csv"
+    _regions().to_csv(f, index=False)
+    res = CliRunner().invoke(cli, ["draft", str(f), "-o", str(tmp_path / "a"), "--no-vet"])
+    assert res.exit_code == 0, res.output
+    assert 'add --source: dstory draft regions.csv --source "Who published it"' in res.output
+    res = CliRunner().invoke(cli, ["draft", str(f), "-o", str(tmp_path / "b"), "--no-vet",
+                                   "--source", "Test data"])
+    assert "add --source" not in res.output
+
+
+# ---- #127: the opener names tied parts together ------------------------------
+
+def _quarters(last: dict[str, float]) -> pd.DataFrame:
+    base = {"Widget": [120, 130, 128, 150], "Gadget": [80, 95, 110, 125],
+            "Doohickey": [40, 38, 45, 44], "Gizmo": [30, 31, 33, 35]}
+    rows = []
+    for i, q in enumerate(["Q1 2023", "Q2 2023", "Q3 2023", "Q4 2023", "Q1 2024"]):
+        for p, vals in base.items():
+            if p in last:
+                rows.append({"Quarter": q, "Product": p,
+                             "Units": vals[i] if i < 4 else last[p]})
+    return pd.DataFrame(rows)
+
+
+def _opener(d) -> dict:
+    sc = next(s for s in d.story["scenes"] if s["id"] == "scene-opener")
+    return sc
+
+
+def _clean(rep) -> None:
+    assert rep.passed, [i for dim in rep.dimensions for i in dim.issues]
+    assert not [n for dim in rep.dimensions for n in dim.notes if "say they tie" in n]
+
+
+def test_two_tied_parts_are_named_together(tmp_path):
+    d = draft(_quarters({"Widget": 140, "Gadget": 140, "Doohickey": 50}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] in (
+        "In Q1 2024, Gadget and Widget made up the largest parts of the total: 42% each",
+        "In Q1 2024, Widget and Gadget made up the largest parts of the total: 42% each")
+    assert f["commentary"] == "Doohickey was next, at 15%."
+    assert "are the largest parts, equal in size" in _opener(d)["alt"]
+    assert "was next, at 42%" not in json.dumps(d.story)
+    assert any("tie for first in Q1 2024" in r for r in d.reasons)
+    _clean(_static_vet(tmp_path, d))
+
+
+def test_all_parts_equal_and_more_than_three_tied(tmp_path):
+    d = draft(_quarters({"Widget": 50, "Gadget": 50, "Doohickey": 50}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"].endswith("made up equal parts of the total: 33% each")
+    assert "commentary" not in f
+    d = draft(_quarters({"Widget": 60, "Gadget": 60, "Doohickey": 60, "Gizmo": 60}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] == "In Q1 2024, 4 Product values made up equal parts of the total: 25% each"
+    assert "4 Product values" in _opener(d)["plain_numbers"]
+    _clean(_static_vet(tmp_path, d))
+
+
+def test_no_tie_reads_as_before_and_close_shares_are_told_apart(tmp_path):
+    d = draft(_quarters({"Widget": 150, "Gadget": 140, "Doohickey": 50}), title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] == "In Q1 2024, Widget made up 44% of the total"
+    assert f["commentary"] == "Gadget was next, at 41%."
+    assert "plain_numbers" not in _opener(d)
+    # 167 and 166 of 500 both round to 33%: the text says 33.4% and 33.2%.
+    d = draft(_quarters({"Widget": 167, "Gadget": 166, "Doohickey": 100, "Gizmo": 67}),
+              title="Q")
+    f = _opener(d)["frames"][1]
+    assert f["headline"] == "In Q1 2024, Widget made up 33.4% of the total"
+    assert f["commentary"] == "Gadget was next, at 33.2%."
+    _clean(_static_vet(tmp_path, d))

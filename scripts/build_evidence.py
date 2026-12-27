@@ -416,6 +416,15 @@ def c_offchart(ctx):
                   '.attr("font-size", 12).text("Record low for coal since records began");')
 
 
+def c_proof_list(ctx):
+    # A page script, or a theme's CSS, that drops the list of checked numbers
+    # from the end of the story (#76, milestone 2).
+    ctx.show("the list of checked numbers at the end of the story",
+             "a page script that removes it")
+    ctx.inject_js("scene-trend", 'setTimeout(() => document.querySelector('
+                  '"details.receipts-index")?.remove(), 300);')
+
+
 def c_overlap(ctx):
     ctx.show("the recipe as shipped", "two annotations added at the same spot")
     ctx.inject_js("scene-trend",
@@ -726,6 +735,9 @@ CASES: list[Case] = [
     Case("blank-chart", "chart", "china", "The chart never draws", c_blank, browser=True),
     Case("tiny-text-phone", "chart", "china", "Chart text too small to read on a phone", c_tiny, browser=True),
     Case("label-off-chart", "chart", "china", "A label runs off the edge of the chart", c_offchart, browser=True),
+    Case("proof-list-removed", "chart", "china",
+         "A script removes the list of checked numbers at the end of the story (#76)",
+         c_proof_list, browser=True),
     Case("labels-overlap", "chart", "china", "Two labels printed on top of each other", c_overlap, browser=True),
     Case("low-contrast", "chart", "electricity", "Chart text nearly invisible against the page",
          c_contrast, browser=True),
@@ -915,6 +927,18 @@ def run_all(*, browser: bool, only: Optional[str] = None, tmp: Optional[Path] = 
             "cases": results}
 
 
+# Report dimensions only a browser run fills in, and the notes a browser run
+# files under a static dimension (it counts the mounts on the drawn page).
+BROWSER_DIMS = ("Renders correctly", "Visual quality")
+BROWSER_NOTES = ("chart mount(s) have no aria-label", "pointer check")
+
+
+def from_browser(said: str) -> bool:
+    dim, _, text = said.partition(": ")
+    return (dim in BROWSER_DIMS or text.startswith("viewport ")
+            or any(m in text for m in BROWSER_NOTES))
+
+
 def refresh(with_browser: tuple[str, ...] = ()) -> dict[str, Any]:
     """The results of the last full run, with every case that needs no
     browser run again. For a machine that cannot hold the full run in memory,
@@ -942,8 +966,13 @@ def refresh(with_browser: tuple[str, ...] = ()) -> dict[str, Any]:
             # A chart case recorded before strict verdicts were: its notes say.
             cases.append({**was, "strict": was.get("strict")
                           or strict_verdict(was["verdict"], was["said"])})
-        elif was and was["verdict"] == r["verdict"] and len(was["said"]) > len(r["said"]):
-            cases.append({**r, "said": was["said"]})     # the browser run said more
+        elif was and was["verdict"] == r["verdict"]:
+            # Keep what only the browser run could say (its own dimensions);
+            # the static messages are today's, so a reworded note is not kept
+            # in its old words.
+            seen = set(r["said"])
+            extra = [x for x in was["said"] if from_browser(x) and x not in seen]
+            cases.append({**r, "said": r["said"] + extra})
         else:
             cases.append(r)
     return {"dstory": new["dstory"], "browser": True,

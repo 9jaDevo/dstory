@@ -182,8 +182,9 @@ def test_the_story_language_decides_how_the_figure_is_read():
     assert figure_spans(text, c, "en") == []     # in English that is 7 and 7
 
 
-def test_slides_mode_and_the_off_switches_leave_the_text_alone():
-    assert receipt_marks(story("slides")) == []
+def test_slides_mode_has_the_same_receipts_and_the_off_switches_leave_the_text_alone():
+    # #76, milestone 2: a deck gets the receipts a scroll story gets.
+    assert receipt_marks(story("slides")) == receipt_marks(story()) != []
     assert receipt_marks(story(a11y={"receipts": False})) == []
     data = story()
     data["scenes"][0]["a11y"] = {"receipts": False}
@@ -235,12 +236,14 @@ def test_a_story_with_no_backed_claim_is_byte_for_byte_what_it_was(tmp_path):
     assert with_flag == without and b"receipts" not in with_flag.replace(b'"receipts"', b"")
 
 
-def test_a_deck_and_a_story_with_receipts_off_carry_no_runtime(tmp_path):
-    """Receipts are in scroll stories for now (#76, milestone 2 adds decks):
-    a deck is byte for byte what it was, with the flag or without."""
-    deck = dstory.build(story("slides"), tmp_path / "a", scenes=JS).html.read_bytes()
-    plain = dstory.build(story("slides"), tmp_path / "b", scenes=JS, receipts=False).html.read_bytes()
-    assert deck == plain and b"data-dstory=\"receipts\"" not in deck and b"dstory:receipts" not in deck
+def test_a_deck_carries_receipts_and_receipts_off_carries_no_runtime(tmp_path):
+    """#76, milestone 2: a deck carries the receipts runtime; with the flag
+    off it carries none."""
+    deck = dstory.build(story("slides"), tmp_path / "a", scenes=JS).html.read_text(encoding="utf-8")
+    plain = dstory.build(story("slides"), tmp_path / "b", scenes=JS, receipts=False).html.read_text(
+        encoding="utf-8")
+    assert [m["said"] for m in _runtime(deck)] == [m["said"] for m in receipt_marks(story())]
+    assert _runtime(plain) is None and "data-dstory=\"receipts\"" not in plain
     off = dstory.build(story(a11y={"receipts": False}), tmp_path / "c", scenes=JS).html.read_text(encoding="utf-8")
     assert _runtime(off) is None and "dstory:receipts" not in off     # the story says so itself
     one = story(a11y={"receipts": False})
@@ -482,14 +485,37 @@ def test_on_a_phone_the_receipt_fits_and_nothing_scrolls_sideways(pw, built, w, 
     page.close()
 
 
-def test_slides_mode_has_no_receipts_yet_and_the_deck_still_walks(pw, built):
+def test_in_a_deck_a_receipt_opens_and_the_deck_stays_put(pw, built):
+    """#76, milestone 2: a click or Enter on a figure opens its receipt and
+    does not move the deck; keys inside the panel do not move it either;
+    once it is closed, the arrows walk the deck again."""
     page, errors = _open(pw, built["slides"].html, 1280, 720)
     page.wait_for_selector("[data-slide-controls]:not([hidden])", timeout=15000)
-    assert page.locator(".receipt-link").count() == 0
-    first = page.text_content("[data-slide-indicator]")
+    page.wait_for_selector('.receipt-link[data-receipt="c-pct"]', state="attached", timeout=15000)
+    page.keyboard.press("ArrowRight")                  # the hero, then the first scene
+    page.wait_for_timeout(150)
+    at = page.text_content("[data-slide-indicator]")
+    link = page.locator('#s-simple .receipt-link[data-receipt="c-pct"]')
+    link.click()
+    page.wait_for_selector("dialog.receipt[open]")
+    assert page.evaluate(RECEIPT)["receiptCheck"] == "ok"
+    for key in ("ArrowRight", "PageDown", " ", "End"):
+        page.keyboard.press(key)
+    page.wait_for_timeout(150)
+    assert page.text_content("[data-slide-indicator]") == at
+    assert page.locator("dialog.receipt[open]").count() == 1
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(100)
+    assert page.locator("dialog.receipt[open]").count() == 0
+    assert page.evaluate("document.activeElement.dataset.receipt") == "c-pct"
+    page.keyboard.press("Enter")                       # Enter on the focused figure opens it
+    page.wait_for_selector("dialog.receipt[open]")
+    assert page.text_content("[data-slide-indicator]") == at
+    page.keyboard.press("Escape")
+    page.evaluate("document.activeElement.blur()")
     page.keyboard.press("ArrowRight")
-    page.wait_for_timeout(120)
-    assert page.text_content("[data-slide-indicator]") != first
+    page.wait_for_timeout(150)
+    assert page.text_content("[data-slide-indicator]") != at
     assert not errors, errors
     page.close()
 
@@ -551,14 +577,19 @@ def test_a_custom_scene_can_hand_over_its_own_element(pw, tmp_path):
     assert not errors, errors
     page.close()
     # The same scene where there are no receipts: it draws, and nothing throws.
+    # In a deck (#76, milestone 2) the hand-over works as in a scroll story.
     for name, kw, mode in (("off", {"receipts": False}, "scroll"), ("deck", {}, "slides")):
         other = dict(data, meta=dict(data["meta"], mode=mode))
         html = dstory.build(other, tmp_path / name, scenes={**JS, "s-custom": CUSTOM_JS}, vendor=True,
                             check_claims=False, **kw).html
         page, errors = _open(pw, html, 1280, 720)
         page.wait_for_selector("#hand", state="attached", timeout=15000)
-        assert page.get_attribute("#s-custom", "data-ok") == "undefined"
-        assert page.locator(".receipt-link").count() == 0
+        if name == "off":
+            assert page.get_attribute("#s-custom", "data-ok") == "undefined"
+            assert page.locator(".receipt-link").count() == 0
+        else:
+            assert page.get_attribute("#s-custom", "data-ok") == "true"
+            assert page.locator("#hand.receipt-link").count() == 1
         assert not errors, (name, errors)
         page.close()
 
@@ -579,6 +610,42 @@ def test_vet_opens_every_receipt_and_passes_a_clean_story(built):
     r = _renders(report)
     assert r.passed, r.issues
     assert not [n for n in r.notes if "eceipt" in n], r.notes
+
+
+def test_vet_passes_a_deck_with_receipts_and_a_ranked_claim(tmp_path):
+    """#76, milestone 2: in a deck, every receipt opens without moving it,
+    the list at the end has every claim, and the ranking agrees."""
+    pytest.importorskip("playwright.sync_api")
+    ok, why = vet.browser_available()
+    if not ok:
+        pytest.skip(why)
+    res = dstory.build(_ranked_story("slides"), tmp_path / "p", scenes=JS, vendor=True)
+    report = vet.vet(res.html, data=res.project / "data.json", browser=True)
+    r = _renders(report)
+    assert r.passed, r.issues
+    assert not [n for n in r.notes if "eceipt" in n], r.notes
+
+
+NO_LIST_JS = PAINT % "s-simple" + """
+document.addEventListener("DOMContentLoaded", () => setTimeout(() => {
+  document.querySelector("details.receipts-index")?.remove();
+}, 400));"""
+
+
+def test_vet_fails_a_missing_list_and_a_ranking_that_does_not_hold(tmp_path):
+    pytest.importorskip("playwright.sync_api")
+    ok, why = vet.browser_available()
+    if not ok:
+        pytest.skip(why)
+    res = dstory.build(story(), tmp_path / "a", scenes={**JS, "s-simple": NO_LIST_JS}, vendor=True)
+    r = _renders(vet.vet(res.html, data=res.project / "data.json", browser=True))
+    assert any("list of checked numbers at the end of the story is missing" in i
+               for i in r.issues), r.issues
+    data = _ranked_story()
+    next(c for c in data["claims"] if c["id"] == "c-rank")["from"]["rank"]["is"] = -1
+    res = dstory.build(data, tmp_path / "b", scenes=JS, vendor=True, check_claims=False)
+    r = _renders(vet.vet(res.html, data=res.project / "data.json", browser=True))
+    assert any("'c-rank' ranks it differently in the browser" in i for i in r.issues), r.issues
 
 
 TAMPER_JS = PAINT % "s-simple" + """
@@ -641,3 +708,107 @@ def test_the_audit_reads_a_receipt_that_disagrees_with_its_claim():
     assert "claim 'd' did not open" in fails[2]
     assert "claim 'e' could not recompute" in fails[3]
     assert vet._receipt_findings(None, {}) == ([], [], [])
+
+
+# ---- #76, milestone 2: rankings, the list at the end, print ------------------
+
+def _ranked_story(mode="scroll"):
+    data = story(mode)
+    data["claims"].append(
+        {"id": "c-rank", "text": "West more than doubled", "value": 2.125, "unit": "ratio",
+         "scene": "s-scrolly",
+         "from": {"op": "ratio", "after": op("sales", region="West", year="2024"),
+                  "before": op("sales", region="West", year="2020"),
+                  "rank": {"by": "region", "is": 1}}})
+    data["claims"] = [c for c in data["claims"] if c["id"] != "c-ratio"]
+    return data
+
+
+def test_a_ranked_claim_lists_the_ranking_it_was_checked_against(pw, tmp_path):
+    html = dstory.build(_ranked_story(), tmp_path / "p", scenes=JS, vendor=True).html
+    page, errors = _open(pw, html)
+    page.locator('.receipt-link[data-receipt="c-rank"]').first.click()
+    page.wait_for_selector("dialog.receipt[open]")
+    got = page.evaluate("""() => { const d = document.querySelector('dialog.receipt');
+      return { rank: d.dataset.receiptRank,
+               items: [...d.querySelectorAll('.receipt__rank-list li')].map(li => li.textContent),
+               me: d.querySelector('.receipt__rank-me')?.textContent,
+               check: d.querySelector('.receipt__ranking .receipt__check')?.textContent }; }""")
+    assert got["rank"] == "ok", got
+    assert got["me"].startswith("West") and got["items"][0].startswith("West"), got
+    assert len(got["items"]) == len({r["region"] for r in ROWS}), got
+    assert "West ranks first of" in got["check"], got
+    assert not errors, errors
+    page.close()
+
+
+def test_a_ranking_the_data_no_longer_supports_is_shown_as_wrong(pw, tmp_path):
+    data = _ranked_story()
+    next(c for c in data["claims"] if c["id"] == "c-rank")["from"]["rank"]["is"] = -1
+    html = dstory.build(data, tmp_path / "p", scenes=JS, vendor=True, check_claims=False).html
+    page, errors = _open(pw, html)
+    page.locator('.receipt-link[data-receipt="c-rank"]').first.click()
+    page.wait_for_selector("dialog.receipt[open]")
+    assert page.evaluate("document.querySelector('dialog.receipt').dataset.receiptRank") == "differs"
+    page.close()
+
+
+@pytest.mark.parametrize("mode", ["scroll", "slides"])
+def test_the_end_of_the_story_lists_every_checked_number(pw, tmp_path, mode):
+    html = dstory.build(_ranked_story(mode), tmp_path / mode, scenes=JS, vendor=True).html
+    page, errors = _open(pw, html, 1280, 720)
+    page.wait_for_selector("details.receipts-index", state="attached", timeout=15000)
+    got = page.evaluate("""() => {
+      const idx = document.querySelector('details.receipts-index');
+      const items = [...idx.querySelectorAll('li[data-receipt-note]')];
+      return { summary: idx.querySelector('summary').textContent, open: idx.open,
+               notes: items.map(li => li.dataset.receiptNote),
+               said: items.map(li => li.querySelector('.receipts-index__said').textContent),
+               math: items.map(li => li.querySelector('.receipts-index__math')?.textContent || ''),
+               links: [...document.querySelectorAll('[data-scene] .receipt-link')]
+                 .map(a => [a.dataset.receipt, a.dataset.receiptNote]) }; }""")
+    marks = receipt_marks(_ranked_story(mode))
+    claims = list(dict.fromkeys(m["claim"] for m in marks))
+    assert got["summary"] == f"How the {len(claims)} numbers in this story were checked"
+    assert not got["open"] and got["notes"] == [str(i + 1) for i in range(len(claims))]
+    texts = {c["id"]: c["text"] for c in _ranked_story()["claims"]}
+    assert got["said"] == [texts[c] for c in claims]
+    assert "= +50%" in got["math"][0] and "After:" in got["math"][0], got["math"][0]
+    assert "West ranks first of" in " ".join(got["math"]), got["math"]
+    # Each figure carries its claim's number.
+    assert all(n == str(claims.index(c) + 1) for c, n in got["links"]), got["links"]
+    # The proof opens from the list, and in a deck the deck stays put.
+    if mode == "slides":
+        page.keyboard.press("End")
+        page.wait_for_timeout(150)
+    at = page.text_content("[data-slide-indicator]") if mode == "slides" else None
+    page.locator("details.receipts-index > summary").click()
+    page.locator('.receipts-index__proof[data-receipt="c-share"]').click()
+    page.wait_for_selector("dialog.receipt[open]")
+    assert page.evaluate(RECEIPT)["receiptCheck"] == "ok"
+    assert "North made up 36% of all sales in 2024." in page.evaluate(RECEIPT)["text"]
+    if mode == "slides":
+        assert page.text_content("[data-slide-indicator]") == at
+    assert not errors, errors
+    page.close()
+
+
+def test_print_shows_footnote_numbers_and_the_arithmetic(pw, tmp_path):
+    html = dstory.build(story(), tmp_path / "p", scenes=JS, vendor=True).html
+    page, errors = _open(pw, html)
+    page.emulate_media(media="print")
+    page.evaluate("window.dispatchEvent(new Event('beforeprint'))")
+    got = page.evaluate("""() => ({
+      after: getComputedStyle(document.querySelector('.receipt-link[data-receipt="c-pct"]'), '::after').content,
+      open: document.querySelector('details.receipts-index').open,
+      proof: getComputedStyle(document.querySelector('.receipts-index__proof')).display,
+      math: getComputedStyle(document.querySelector('.receipts-index__math')).display })""")
+    assert got["after"] == '"1"' and got["open"] and got["proof"] == "none", got
+    assert got["math"] != "none", got
+    page.evaluate("window.dispatchEvent(new Event('afterprint'))")
+    assert page.evaluate("document.querySelector('details.receipts-index').open") is False
+    page.emulate_media(media="screen")
+    assert page.evaluate("getComputedStyle(document.querySelector('.receipt-link'), '::after').content") \
+        in ("none", "normal")
+    assert not errors, errors
+    page.close()

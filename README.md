@@ -861,7 +861,17 @@ and a panel shows:
 - the result, recomputed in the reader's browser from the data inlined in the
   page: "Recomputed in your browser just now: −31.1 points. The story writes
   “31 points”.";
-- a button that opens the scene's data table with those rows marked.
+- a button that opens the scene's data table with those rows marked;
+- for a claim that ranks ("the biggest shift of any source"), the ranking,
+  worked out again for every source, with this one marked and the runners-up
+  beside it: "✓ Coal ranks first of 4, recomputed in your browser."
+
+At the end of the story, "How the 6 numbers in this story were checked" lists
+every checked figure with its sentence and its arithmetic, each with a button
+that opens its proof. Printed (or saved as PDF), each figure carries a small
+footnote number and the list at the end prints open, so the arithmetic is on
+paper too. Slide decks have receipts as well: the deck stays on its slide
+while a panel is open, and the arrow keys move it again once the panel closes.
 
 ```bash
 dstory draft sales.csv        # every figure a claim states is a receipt
@@ -876,23 +886,24 @@ To turn it off: `"a11y": {"receipts": false}` on a scene, the same under
 `meta` for the whole story, or `--no-receipts` (`build(..., receipts=False)`)
 for one build. A custom scene draws its own text, so it hands over the element
 that shows the figure: `window.STORY.receipt?.(element, "claim-id")`. (The
-`?.` matters: a slide deck, `dstory preview` and a story with receipts off
-have no `receipt` to call, and the scene should still draw.) To name an
+`?.` matters: `dstory preview` and a story with receipts off have no
+`receipt` to call, and the scene should still draw.) To name an
 operand in your own words, give it a label:
 `{"sum": "end", "where": {"source": "Coal"}, "label": "Coal's share in 2024"}`.
 
 `dstory vet` opens every receipt in a browser, at desktop, tablet and phone
-widths. Each must open, fit the screen, take the keyboard focus and recompute
-to the value its claim states. If data.json says a figure is on the page and
-the page does not show it (a script changed the headline in the browser),
-the vet fails.
+widths, from the text and from the list at the end. Each must open, fit the
+screen, take the keyboard focus and recompute to the value its claim states,
+and a ranking must come out as the claim says. In a deck, opening a receipt
+must not move it. If data.json says a figure is on the page and the page does
+not show it (a script changed the headline in the browser), or the list at
+the end is missing, the vet fails.
 
-Receipts are in scroll stories for now; a deck is bundled exactly as before.
-A story with a receipt is about 25 KB larger; a story with none is byte for
-byte what it was. A claim that ranks ("the biggest
-shift of any source") gets the receipt of its number; the ranking is checked
-at build time and the panel says so. Slide decks, a story-wide count, a print
-version and receipts for rankings are the next milestones (#76).
+A story with a receipt is about 35 KB larger; a story with none is byte for
+byte what it was. Two of the [live stories](https://dkedar7.github.io/dstory/stories/)
+are decks with receipts (inflation, and the marathon record). A receipt for
+a number no claim backs ("not checked against the data") is the last
+milestone (#76).
 
 ## Side by side with Closeread
 
@@ -906,7 +917,7 @@ is `docs/compare/index.html`.
 |---|---|---|
 | The author writes | 63 lines in a `.qmd` (30 of Python) | 1 command |
 | Build time, median of 3 | 19 s | 17 s, browser checks included |
-| As one file | 1,490 KB (`embed-resources: true`) | 489 KB (`--vendor`) |
+| As one file | 1,490 KB (`embed-resources: true`) | 499 KB (`--vendor`) |
 | That file with no network | 3 of 3 charts; asks for nothing | 3 of 3 charts; asks for its web fonts |
 | Smallest chart label on a 390 px phone | about 6.4 px (the figures are pictures) | about 11 px |
 | axe-core failures, desktop and phone | 0 and 1 | 0 and 0 |

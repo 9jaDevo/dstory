@@ -104,9 +104,9 @@ def test_every_number_in_a_committed_story_is_accounted_for(slug):
 
 
 @pytest.mark.parametrize("story", bs.STORIES, ids=IDS)
-def test_every_claim_in_a_scroll_story_has_a_receipt(story):
+def test_every_claim_in_every_story_has_a_receipt(story):
     """#76: with no configuration, every claim `dstory draft` wrote is a
-    link to its rows and arithmetic. Slide decks get them in milestone 2."""
+    link to its rows and arithmetic, in decks too (milestone 2)."""
     from dstory.receipts import receipt_marks, recomputed
     slug = story["slug"]
     html = committed(slug)
@@ -114,10 +114,6 @@ def test_every_claim_in_a_scroll_story_has_a_receipt(story):
     marks = receipt_marks(data)
     m = re.search(r"window\.__DSTORY_RECEIPTS__ = (\[.*?\]);\n", html, re.S)
     assert BY[slug]["receipts"] == len(marks)
-    if story["mode"] == "slides":
-        assert marks == [] and m is None and 'data-dstory="receipts"' not in html
-        assert "receipts are in scroll stories for now" in PAGE
-        return
     assert m and json.loads(m.group(1)) == marks          # the page carries what is computed today
     assert {x["claim"] for x in marks} == {c["id"] for c in data["claims"]}
     assert set(recomputed(data)) == {c["id"] for c in data["claims"]}
@@ -127,6 +123,7 @@ def test_every_claim_in_a_scroll_story_has_a_receipt(story):
 
 def test_the_page_tells_a_visitor_about_receipts():
     assert "a number with a dotted underline is a receipt" in PAGE
+    assert "decks included" in PAGE and "scroll stories for now" not in PAGE
     assert PAGE.count("<dt>Receipts</dt>") == len(bs.STORIES)
     assert sum(s["receipts"] for s in RES["stories"]) >= 12
 

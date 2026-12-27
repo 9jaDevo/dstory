@@ -411,6 +411,12 @@ def draft(data_file: str, out: str | None, title: str | None, theme: str | None,
     console.print(f"  Edit {escape(str(target / 'data.json'))}, then: dstory bundle {escape(str(target))}")
     if not vendor:
         _say_if_it_needs_the_network(result.bundle, f"dstory bundle {target} --vendor")
+    if not source:
+        # The vet report asks for a citation in data.json; from the command
+        # line it is one flag away.
+        console.print(f"  To credit the data under each chart, add --source: dstory draft "
+                      f"{escape(path.name)} --source \"Who published it\" --overwrite",
+                      soft_wrap=True, highlight=False)
 
 
 @cli.command()

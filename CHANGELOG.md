@@ -30,8 +30,33 @@ All notable changes to `dstory` are documented here. This project adheres to
     "tripled" and "fell 38%" are checked, and the gallery shows them as
     receipts.
   - The vetter benchmark records each case's verdict under `--strict`: 12 of
-    the 23 noted cases are blocked, 71 of 85 in all (84%, against 59 without
+    the 23 noted cases are blocked, 72 of 86 in all (84%, against 60 without
     it). A test builds those 12 with `strict=True` to confirm it.
+
+- **Receipts in slide decks, for rankings, at the end of the story and on
+  paper** (#76, milestone 2). Receipts (click a number, see the rows and the
+  arithmetic behind it) now cover:
+  - **Slide decks.** A deck gets the same receipts as a scroll story. The deck
+    stays on its slide while a panel is open, whatever key is pressed, and
+    Escape hands the focus back to the figure. Two live stories are decks
+    with receipts: inflation and the marathon record.
+  - **Rankings.** A claim that ranks ("the biggest shift of any source", "the
+    lowest") lists the ranking, worked out again in the reader's browser for
+    every source, with this one marked and the runners-up beside it, and
+    says whether it still holds.
+  - **The end of the story.** "How the 6 numbers in this story were checked"
+    lists every checked figure with its sentence and arithmetic, each with a
+    button that opens its proof. A figure a custom scene hands over with
+    `STORY.receipt(el, "claim-id")` is listed too.
+  - **Print.** Each figure carries a footnote number, and the list at the end
+    prints open, so the arithmetic is on the page.
+  - `dstory vet` opens each receipt from the list too, fails a ranking the
+    browser works out differently, a list that is missing, and a receipt that
+    moves the deck. The vetter benchmark has a case for the missing list
+    (`proof-list-removed`, blocked).
+  - Nothing to configure, and the same off switches: `"a11y": {"receipts":
+    false}` or `--no-receipts`. A deck that had no receipts gains them; build
+    it with `--no-receipts` to keep it as it was.
 
 - **The vetter benchmark keeps every wording that once got past it** (#75,
   milestone 3). A new table, "Wordings that got past the vetter once", has 11
@@ -42,8 +67,9 @@ All notable changes to `dstory` are documented here. This project adheres to
   level with no change word, and a figure from nowhere that looks like a year
   ("1500 coal plants"). Seven are blocked and four noted, three of which
   `--strict` blocks; none is missed. The wrong year is noted only because the
-  claim's text no longer appears on the page. The benchmark has 85 cases: 59 blocked,
-  23 noted, 3 missed, so 82 caught (96%).
+  claim's text no longer appears on the page. With the receipts case below,
+  the benchmark has 86 cases: 60 blocked, 23 noted, 3 missed, so 83 caught
+  (97%).
 
 - **No page in the docs can fall behind the package** (#74, milestone 4).
   `tests/test_docs_fresh.py` checks every bundled story under `docs/`: it
@@ -131,6 +157,14 @@ All notable changes to `dstory` are documented here. This project adheres to
 
 ### Changed
 
+- A story that names no source gets one note from `dstory vet`, not one per
+  scene. A first `dstory draft` without `--source` used to end with a note
+  asking for a citation in data.json, then "Scene scene-trend has no
+  source_line", once for each chart. The note now says both at once and that
+  `--source "..."` writes them, and `dstory draft` prints the command to run
+  again with it. A story with a source still names each scene that lacks a
+  source line.
+
 - `dstory draft` says what is wrong with a table it cannot draft, in the
   terms of the file (#100): `sales.csv has column names (region, sales) and
   no rows.`, `sales.csv has one row. A story needs at least two values to
@@ -141,6 +175,16 @@ All notable changes to `dstory` are documented here. This project adheres to
   same of "the table".
 
 ### Fixed
+
+- **The opener called a tied part "next"** (#127). With Gadget and Widget
+  both at 140 units, the second frame said "In Q1 2024, Gadget made up 42% of
+  the total" and "Widget was next, at 42%". Tied parts are now named
+  together, as the waffle has done since #113: "Gadget and Widget made up the
+  largest parts of the total: 42% each", then "Doohickey was next, at 15%".
+  When every part ties, the frame says so; past three tied parts, it gives a
+  count. Two shares that round alike are told apart ("33.4%", "33.2%"). The
+  alt text follows, and the bump chart's skip line no longer says one part
+  "leads in both" periods when there is a tie.
 
 - **`dstory draft` added up salaries, so the biggest group "led"** (#123).
   With one row per person, `department, salary` was summed per department:
