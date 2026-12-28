@@ -4333,6 +4333,12 @@ def vet(
         visual  = Dimension("Visual quality", skipped=True)
         visual.note(f"Skipped ({skip_reason}).")
 
+    # The page template includes a hero and a sources section even when
+    # data.json has no scenes. Check the story itself, not those DOM elements.
+    if data_obj.get("scenes") == []:
+        renders.skipped = False
+        renders.fail("Story has no scenes in data.json.")
+
     report = Report(
         html_path=str(html_path),
         data_path=str(data_path),

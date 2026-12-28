@@ -101,3 +101,41 @@ def test_full_vet_no_browser_returns_report(tmp_path: Path):
     assert "Renders correctly" in names
     assert "Data fidelity" in names
     assert "Editorial integrity" in names
+
+
+def test_scene_free_story_fails_static_vet(tmp_path):
+    from click.testing import CliRunner
+    from dstory import build
+    from dstory.cli import cli
+
+    story = {"meta": {"title": "Visits", "sources": ["City"], "published": "2026-12-28"},
+             "scenes": []}
+    res = build(story, tmp_path / "empty", vet=True, browser=False)
+    assert not res.passed
+    renders = next(d for d in res.report.dimensions if d.name == "Renders correctly")
+    assert not renders.passed
+    assert not renders.skipped
+    assert any("no scenes" in issue.lower() for issue in renders.issues)
+    assert "Visual quality" in res.report.skipped
+
+    out = CliRunner().invoke(cli, ["vet", str(res.html), "--data",
+                                  str(res.project / "data.json"), "--no-browser"])
+    assert out.exit_code == 1, out.output
+    assert "OVERALL: BLOCKED" in out.output
+
+
+def test_scene_free_story_fails_browser_vet(tmp_path):
+    import pytest
+    from dstory import build
+    from dstory.vet import browser_available
+
+    available, why = browser_available()
+    if not available:
+        pytest.skip(why)
+    story = {"meta": {"title": "Visits", "sources": ["City"], "published": "2026-12-28"},
+             "scenes": []}
+    res = build(story, tmp_path / "empty", vet=True, browser=True)
+    renders = next(d for d in res.report.dimensions if d.name == "Renders correctly")
+    assert not res.passed
+    assert not renders.skipped
+    assert any("no scenes" in issue.lower() for issue in renders.issues)
